@@ -1,0 +1,1301 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global safety net — deny everything by default
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ---- Hardened Global Primitives ----
+    function isValidId(id) {
+      return id is string && id.size() > 0 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    function isAdmin() {
+      return isVerified() && (
+        request.auth.token.email == 'sathiyarevathi303@gmail.com' ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function validStr(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function optStr(data, key, maxLen) {
+      return !(key in data) || (data[key] is string && data[key].size() <= maxLen);
+    }
+
+    function optNum(data, key, minVal, maxVal) {
+      return !(key in data) || (data[key] is number && data[key] >= minVal && data[key] <= maxVal);
+    }
+
+    function validStringList(data, key, maxItems) {
+      return !(key in data) || (
+        data[key] is list &&
+        data[key].size() <= maxItems &&
+        (data[key].size() == 0 || (data[key][0] is string && data[key][0].size() <= 300))
+      );
+    }
+
+    function validDateStr(val) {
+      return val is string && val.size() == 10 && val.matches('^\\d{4}-\\d{2}-\\d{2}$');
+    }
+
+    // ---- Validation Blueprints ----
+    function isValidUserProfile(d) {
+      return validStr(d.uid, 1, 128) && d.uid == request.auth.uid
+        && validStr(d.displayName, 1, 120)
+        && optStr(d, 'email', 160)
+        && optStr(d, 'phone', 24)
+        && optStr(d, 'village', 100)
+        && optStr(d, 'district', 100)
+        && optStr(d, 'state', 80)
+        && d.preferredLanguage in ['ta', 'en', 'hi']
+        && (!('landOwnership' in d) || d.landOwnership in ['owned', 'leased', 'shared', 'other'])
+        && optNum(d, 'totalAreaAcres', 0, 100000)
+        && d.createdAt is timestamp
+        && d.updatedAt is timestamp;
+    }
+
+    function isValidFarm(d) {
+      return validStr(d.ownerId, 1, 128)
+        && validStr(d.name, 1, 120)
+        && optStr(d, 'village', 100)
+        && optStr(d, 'district', 100)
+        && d.areaAcres is number && d.areaAcres > 0 && d.areaAcres <= 100000
+        && optStr(d, 'soilType', 80)
+        && optStr(d, 'irrigationType', 80)
+        && optStr(d, 'notes', 600)
+        && d.createdAt is timestamp
+        && d.updatedAt is timestamp;
+    }
+
+    function isValidFieldPlot(d) {
+      return validStr(d.ownerId, 1, 128)
+        && isValidId(d.farmId)
+        && validStr(d.name, 1, 100)
+        && d.areaAcres is number && d.areaAcres > 0 && d.areaAcres <= 100000
+        && optStr(d, 'soilType', 80)
+        && optStr(d, 'currentCrop', 80)
+        && optStr(d, 'locationNote', 160)
+        && d.createdAt is timestamp
+        && d.updatedAt is timestamp;
+    }
+
+    function isValidCrop(d) {
+      return validStr(d.ownerId, 1, 128)
+        && optStr(d, 'farmId', 128)
+        && validStr(d.cropKey, 1, 40)
+        && validStr(d.name, 1, 100)
+        && optStr(d, 'variety', 100)
+        && validDateStr(d.sowingDate)
+        && optStr(d, 'fieldLocation', 160)
+        && validStr(d.fieldSize, 1, 24)
+        && d.fieldUnit in ['acre', 'cent', 'hectare']
+        && optStr(d, 'notes', 600)
+        && d.status in ['active', 'harvested', 'archived']
+        && optNum(d, 'harvestYieldKg', 0, 10000000)
+        && (!('isDemoSample' in d) || d.isDemoSample is bool)
+        && d.createdAt is timestamp
+        && d.updatedAt is timestamp;
+    }
+
+    function isValidFarmActivity(d) {
+      return validStr(d.ownerId, 1, 128)
+        && optStr(d, 'cropId', 128)
+        && optStr(d, 'farmId', 128)
+        && d.activityType in ['irrigation', 'fertilizer', 'spray', 'weeding', 'harvest', 'soil', 'observation', 'other']
+        && validStr(d.title, 1, 140)
+        && optStr(d, 'amount', 40)
+        && optStr(d, 'unit', 30)
+        && validDateStr(d.date)
+        && optStr(d, 'notes', 600)
+        && d.createdAt is timestamp;
+    }
+
+    function isValidDiagnosis(d) {
+      return validStr(d.ownerId, 1, 128)
+        && d.kind in ['disease', 'pest']
+        && validStr(d.plantName, 1, 120)
+        && validStr(d.conditionName, 1, 160)
+        && d.isHealthy is bool
+        && d.isUncertain is bool
+        && d.confidencePercent is number && d.confidencePercent >= 0 && d.confidencePercent <= 100
+        && d.severity in ['none', 'low', 'moderate', 'high', 'unknown']
+        && validStr(d.description, 1, 1500)
+        && optStr(d, 'expertAdvice', 1500)
+        && validStringList(d, 'symptoms', 10)
+        && validStringList(d, 'alternatives', 10)
+        && optStr(d, 'analyzedAt', 40)
+        && d.createdAt is timestamp;
+    }
+
+    function isValidSoilReport(d) {
+      return validStr(d.ownerId, 1, 128)
+        && validStr(d.fieldName, 1, 120)
+        && validStr(d.soilType, 1, 80)
+        && optNum(d, 'ph', 0, 14)
+        && optNum(d, 'nitrogen', 0, 5000)
+        && optNum(d, 'phosphorus', 0, 5000)
+        && optNum(d, 'potassium', 0, 5000)
+        && optNum(d, 'ec', 0, 100)
+        && optNum(d, 'organicCarbon', 0, 30)
+        && optStr(d, 'healthRating', 60)
+        && validStr(d.summary, 1, 1800)
+        && validStringList(d, 'recommendations', 10)
+        && d.sourceType in ['manual_lab', 'uploaded_report']
+        && d.createdAt is timestamp;
+    }
+
+    function isValidFinanceEntry(d) {
+      return validStr(d.ownerId, 1, 128)
+        && d.entryType in ['expense', 'income']
+        && validStr(d.category, 1, 50)
+        && d.amountINR is number && d.amountINR >= 0 && d.amountINR <= 100000000
+        && optStr(d, 'cropName', 100)
+        && optNum(d, 'areaAcres', 0, 100000)
+        && validDateStr(d.date)
+        && optStr(d, 'notes', 400)
+        && d.createdAt is timestamp;
+    }
+
+    function isValidDiaryEntry(d) {
+      return validStr(d.ownerId, 1, 128)
+        && validStr(d.title, 1, 140)
+        && validStr(d.category, 1, 80)
+        && optStr(d, 'location', 180)
+        && optStr(d, 'weatherNote', 240)
+        && optStr(d, 'weatherCondition', 60)
+        && optNum(d, 'weatherTempC', -50, 70)
+        && optNum(d, 'weatherHumidityPct', 0, 100)
+        && optNum(d, 'weatherRainMm', 0, 2000)
+        && optNum(d, 'weatherWindKmh', 0, 400)
+        && (!('weatherSource' in d) || d.weatherSource in ['live', 'historical', 'manual'])
+        && validStr(d.content, 1, 2000)
+        && validDateStr(d.date)
+        && d.createdAt is timestamp;
+    }
+
+    function isValidNotification(d) {
+      return validStr(d.ownerId, 1, 128)
+        && validStr(d.title, 1, 140)
+        && validStr(d.body, 1, 500)
+        && d.category in ['weather', 'crop', 'disease', 'irrigation', 'market', 'scheme', 'system']
+        && d.read is bool
+        && d.createdAt is timestamp;
+    }
+
+    function isValidCommunityPost(d) {
+      return validStr(d.authorId, 1, 128)
+        && validStr(d.authorName, 1, 80)
+        && optStr(d, 'district', 80)
+        && validStr(d.cropTag, 1, 50)
+        && validStr(d.title, 1, 160)
+        && validStr(d.content, 1, 2000)
+        && d.likesCount is number && d.likesCount >= 0 && d.likesCount <= 1000000
+        && d.reportsCount is number && d.reportsCount >= 0 && d.reportsCount <= 100000
+        && d.hiddenByAdmin is bool
+        && d.createdAt is timestamp
+        && d.updatedAt is timestamp;
+    }
+
+    function isValidComment(d, postId) {
+      return d.postId == postId
+        && validStr(d.authorId, 1, 128)
+        && validStr(d.authorName, 1, 80)
+        && validStr(d.content, 1, 800)
+        && d.createdAt is timestamp;
+    }
+
+    function isValidConsultation(d) {
+      return validStr(d.ownerId, 1, 128)
+        && validStr(d.cropName, 1, 100)
+        && validStr(d.topic, 1, 120)
+        && validStr(d.question, 1, 2000)
+        && d.status in ['open', 'answered', 'closed']
+        && optStr(d, 'response', 2000)
+        && optNum(d, 'rating', 1, 5)
+        && d.createdAt is timestamp
+        && d.updatedAt is timestamp;
+    }
+
+    function isValidSatelliteParcel(d) {
+      return validStr(d.ownerId, 1, 128)
+        && validStr(d.name, 1, 120)
+        && optStr(d, 'village', 120)
+        && optStr(d, 'taluk', 120)
+        && optStr(d, 'district', 120)
+        && optStr(d, 'state', 100)
+        && optStr(d, 'pinCode', 16)
+        && optStr(d, 'surveyNumber', 60)
+        && optStr(d, 'subdivision', 60)
+        && d.centerLat is number && d.centerLat >= -90 && d.centerLat <= 90
+        && d.centerLng is number && d.centerLng >= -180 && d.centerLng <= 180
+        && optNum(d, 'areaAcres', 0, 100000)
+        && optNum(d, 'areaHectares', 0, 100000)
+        && validStr(d.boundaryJson, 2, 6000)
+        && d.boundaryStatus in ['drawn', 'area_only', 'survey_unverified']
+        && optStr(d, 'sourceType', 40)
+        && d.createdAt is timestamp
+        && d.updatedAt is timestamp;
+    }
+
+    function isValidSatelliteSnapshot(d) {
+      return validStr(d.ownerId, 1, 128)
+        && optStr(d, 'parcelId', 128)
+        && validStr(d.parcelName, 1, 120)
+        && validDateStr(d.observedDate)
+        && optStr(d, 'sceneId', 120)
+        && optNum(d, 'cloudCover', 0, 100)
+        && optNum(d, 'ndviValue', -1, 1)
+        && optNum(d, 'surfaceWetnessPct', 0, 100)
+        && optNum(d, 'rootZoneWetnessPct', 0, 100)
+        && optStr(d, 'droughtIndicator', 40)
+        && optNum(d, 'soilPh', 0, 14)
+        && optNum(d, 'soilOrganicCarbon', 0, 500)
+        && optStr(d, 'soilTexture', 60)
+        && optStr(d, 'notes', 600)
+        && d.createdAt is timestamp;
+    }
+
+    function isValidEquipmentListing(d) {
+      return validStr(d.ownerId, 1, 128)
+        && validStr(d.ownerName, 1, 80)
+        && d.ownerVerified is bool
+        && validStr(d.name, 1, 120)
+        && d.category in ['tractor', 'rotavator', 'cultivator_plough', 'harvester', 'seeder', 'sprayer', 'water_pump', 'drip_irrigation', 'drone', 'trailer', 'thresher', 'other']
+        && optStr(d, 'brand', 80)
+        && optStr(d, 'model', 80)
+        && optNum(d, 'manufacturingYear', 1950, 2030)
+        && d.condition in ['excellent', 'good', 'fair']
+        && validStr(d.description, 1, 1200)
+        && optNum(d, 'hourlyRateINR', 0, 500000)
+        && optNum(d, 'dailyRateINR', 0, 2000000)
+        && optNum(d, 'weeklyRateINR', 0, 10000000)
+        && optNum(d, 'depositINR', 0, 2000000)
+        && d.deliveryAvailable is bool
+        && optNum(d, 'deliveryChargeINR', 0, 500000)
+        && validStr(d.generalLocation, 1, 120)
+        && validStr(d.district, 1, 80)
+        && validStr(d.state, 1, 80)
+        && optStr(d, 'serviceArea', 160)
+        && d.isActive is bool
+        && optStr(d, 'availabilityNote', 240)
+        && optStr(d, 'thumbnailUrl', 35000)
+        && optNum(d, 'photoCount', 0, 4)
+        && d.createdAt is timestamp
+        && d.updatedAt is timestamp;
+    }
+
+    function isValidEquipmentBlock(d) {
+      return isValidId(d.listingId)
+        && validStr(d.ownerId, 1, 128)
+        && isValidId(d.bookingId)
+        && validDateStr(d.startDate)
+        && validDateStr(d.endDate)
+        && d.startDate <= d.endDate
+        && d.status in ['confirmed', 'completed', 'cancelled']
+        && d.createdAt is timestamp;
+    }
+
+    function isValidEquipmentBooking(d) {
+      return isValidId(d.listingId)
+        && validStr(d.listingName, 1, 120)
+        && optStr(d, 'listingCategory', 40)
+        && validStr(d.ownerId, 1, 128)
+        && validStr(d.ownerName, 1, 80)
+        && validStr(d.renterId, 1, 128)
+        && validStr(d.renterName, 1, 80)
+        && optStr(d, 'renterLocation', 120)
+        && d.rateUnit in ['hourly', 'daily', 'weekly']
+        && d.unitRateINR is number && d.unitRateINR > 0 && d.unitRateINR <= 10000000
+        && d.duration is number && d.duration >= 1 && d.duration <= 365
+        && validDateStr(d.startDate)
+        && validDateStr(d.endDate)
+        && d.startDate <= d.endDate
+        && d.needsDelivery is bool
+        && d.rentalAmountINR is number && d.rentalAmountINR >= 0 && d.rentalAmountINR <= 100000000
+        && d.deliveryChargeINR is number && d.deliveryChargeINR >= 0 && d.deliveryChargeINR <= 500000
+        && d.refundableDepositINR is number && d.refundableDepositINR >= 0 && d.refundableDepositINR <= 2000000
+        && d.estimatedTotalINR is number && d.estimatedTotalINR >= 0 && d.estimatedTotalINR <= 102500000
+        && optStr(d, 'purposeNote', 500)
+        && optStr(d, 'ownerNote', 400)
+        && d.status in ['pending', 'accepted', 'rejected', 'active', 'completed', 'cancelled']
+        && d.createdAt is timestamp
+        && d.updatedAt is timestamp;
+    }
+
+    function isValidEquipmentReview(d) {
+      return isValidId(d.listingId)
+        && isValidId(d.bookingId)
+        && validStr(d.ownerId, 1, 128)
+        && validStr(d.reviewerId, 1, 128)
+        && validStr(d.reviewerName, 1, 80)
+        && d.rating is number && d.rating >= 1 && d.rating <= 5
+        && validStr(d.comment, 1, 600)
+        && d.createdAt is timestamp;
+    }
+
+    function isValidSeedListing(d) {
+      return validStr(d.ownerId, 1, 128)
+        && validStr(d.ownerName, 1, 80)
+        && d.sellerEmailVerified is bool
+        && d.sellerVerified is bool
+        && validStr(d.name, 1, 120)
+        && validStr(d.cropName, 1, 80)
+        && d.category in ['paddy', 'wheat', 'maize', 'millet', 'groundnut', 'cotton', 'vegetable', 'fruit', 'pulses', 'oilseed', 'organic', 'other']
+        && validStr(d.variety, 1, 80)
+        && d.seedType in ['open_pollinated', 'hybrid', 'heirloom', 'certified', 'farm_saved', 'other']
+        && d.isOrganic is bool
+        && validStr(d.description, 1, 1500)
+        && d.availableQty is number && d.availableQty >= 0 && d.availableQty <= 10000000
+        && d.minOrderQty is number && d.minOrderQty > 0 && d.minOrderQty <= 1000000
+        && d.unit in ['kg', 'g', 'packet']
+        && d.pricePerUnitINR is number && d.pricePerUnitINR > 0 && d.pricePerUnitINR <= 10000000
+        && optStr(d, 'packagingDetails', 160)
+        && (!('harvestDate' in d) || validDateStr(d.harvestDate))
+        && optNum(d, 'germinationPct', 0, 100)
+        && (!('germinationTestDate' in d) || validDateStr(d.germinationTestDate))
+        && optStr(d, 'storageInfo', 240)
+        && (!('expiryDate' in d) || validDateStr(d.expiryDate))
+        && optStr(d, 'seedTreatment', 200)
+        && d.certificationClaimed is bool
+        && optStr(d, 'certificationNumber', 80)
+        && optStr(d, 'issuingAuthority', 120)
+        && optStr(d, 'lotNumber', 80)
+        && d.certificationVerified is bool
+        && d.deliveryAvailable is bool
+        && d.deliveryChargeINR is number && d.deliveryChargeINR >= 0 && d.deliveryChargeINR <= 500000
+        && d.pickupAvailable is bool
+        && validStr(d.generalLocation, 1, 120)
+        && optStr(d, 'village', 80)
+        && optStr(d, 'city', 80)
+        && validStr(d.district, 1, 80)
+        && validStr(d.state, 1, 80)
+        && optStr(d, 'pinCode', 10)
+        && d.isActive is bool
+        && optStr(d, 'thumbnailUrl', 35000)
+        && optNum(d, 'photoCount', 0, 4)
+        && d.createdAt is timestamp
+        && d.updatedAt is timestamp;
+    }
+
+    function isValidSeedOrder(d) {
+      return isValidId(d.listingId)
+        && validStr(d.listingName, 1, 120)
+        && validStr(d.cropName, 1, 80)
+        && validStr(d.variety, 1, 80)
+        && optStr(d, 'category', 40)
+        && validStr(d.sellerId, 1, 128)
+        && validStr(d.sellerName, 1, 80)
+        && optStr(d, 'sellerLocation', 120)
+        && validStr(d.buyerId, 1, 128)
+        && validStr(d.buyerName, 1, 80)
+        && optStr(d, 'buyerLocation', 120)
+        && d.unit in ['kg', 'g', 'packet']
+        && d.unitPriceINR is number && d.unitPriceINR > 0 && d.unitPriceINR <= 10000000
+        && d.quantity is number && d.quantity > 0 && d.quantity <= 10000000
+        && d.fulfillmentMode in ['delivery', 'pickup']
+        && d.seedSubtotalINR is number && d.seedSubtotalINR >= 0 && d.seedSubtotalINR <= 1000000000
+        && d.deliveryChargeINR is number && d.deliveryChargeINR >= 0 && d.deliveryChargeINR <= 500000
+        && d.totalEstimateINR is number && d.totalEstimateINR >= 0 && d.totalEstimateINR <= 1000500000
+        && d.paymentMethod in ['arrange_with_seller', 'cash_on_pickup', 'cash_on_delivery']
+        && d.paymentStatus in ['arrangement_pending', 'paid_verified_by_provider']
+        && optStr(d, 'buyerNote', 500)
+        && optStr(d, 'sellerNote', 400)
+        && d.status in ['pending', 'accepted', 'rejected', 'processing', 'ready_for_pickup', 'shipped', 'delivered', 'completed', 'cancelled']
+        && d.stockDeducted is bool
+        && d.cancellationRequested is bool
+        && d.receiptConfirmedByBuyer is bool
+        && d.createdAt is timestamp
+        && d.updatedAt is timestamp;
+    }
+
+    function isValidSeedReport(d) {
+      return isValidId(d.listingId)
+        && validStr(d.listingName, 1, 120)
+        && validStr(d.reporterId, 1, 128)
+        && d.reason in ['misleading_info', 'expired_seed', 'fake_certification', 'incorrect_price', 'spam_other']
+        && validStr(d.details, 1, 600)
+        && d.status in ['open', 'reviewed', 'resolved']
+        && d.createdAt is timestamp;
+    }
+
+    function isValidSeedPriceLog(d) {
+      return isValidId(d.listingId)
+        && validStr(d.ownerId, 1, 128)
+        && d.category in ['paddy', 'wheat', 'maize', 'millet', 'groundnut', 'cotton', 'vegetable', 'fruit', 'pulses', 'oilseed', 'organic', 'other']
+        && validStr(d.cropName, 1, 80)
+        && validStr(d.variety, 1, 80)
+        && validStr(d.district, 1, 80)
+        && d.unit in ['kg', 'g', 'packet']
+        && d.pricePerUnitINR is number && d.pricePerUnitINR > 0 && d.pricePerUnitINR <= 10000000
+        && validDateStr(d.recordedDate)
+        && d.createdAt is timestamp;
+    }
+
+    function isValidWasteListing(d) {
+      return validStr(d.ownerId, 1, 128)
+        && validStr(d.ownerName, 1, 80)
+        && d.sellerEmailVerified is bool
+        && d.listingMode in ['sale', 'share']
+        && validStr(d.title, 1, 120)
+        && validStr(d.wasteType, 1, 80)
+        && d.category in ['crop_residue', 'coconut_waste', 'animal_manure', 'organic_material', 'biomass', 'reusable_material', 'other']
+        && validStr(d.description, 1, 1500)
+        && d.availableQty is number && d.availableQty >= 0 && d.availableQty <= 10000000
+        && d.unit in ['kg', 'tonne', 'bag']
+        && d.pricePerUnitINR is number && d.pricePerUnitINR >= 0 && d.pricePerUnitINR <= 10000000
+        && d.moistureCondition in ['dry', 'semi_moist', 'wet', 'unknown']
+        && optStr(d, 'storageMethod', 120)
+        && (!('collectionDate' in d) || validDateStr(d.collectionDate))
+        && d.pickupAvailable is bool
+        && d.deliveryAvailable is bool
+        && d.deliveryChargeINR is number && d.deliveryChargeINR >= 0 && d.deliveryChargeINR <= 500000
+        && validStr(d.generalLocation, 1, 120)
+        && optStr(d, 'village', 80)
+        && optStr(d, 'city', 80)
+        && validStr(d.district, 1, 80)
+        && validStr(d.state, 1, 80)
+        && optStr(d, 'pinCode', 10)
+        && d.groupCollection is bool
+        && d.isActive is bool
+        && optStr(d, 'thumbnailUrl', 35000)
+        && optNum(d, 'photoCount', 0, 4)
+        && d.createdAt is timestamp
+        && d.updatedAt is timestamp;
+    }
+
+    function isValidWasteOrder(d) {
+      return isValidId(d.listingId)
+        && validStr(d.listingTitle, 1, 120)
+        && validStr(d.wasteType, 1, 80)
+        && optStr(d, 'category', 40)
+        && d.listingMode in ['sale', 'share']
+        && validStr(d.sellerId, 1, 128)
+        && validStr(d.sellerName, 1, 80)
+        && optStr(d, 'sellerLocation', 120)
+        && validStr(d.buyerId, 1, 128)
+        && validStr(d.buyerName, 1, 80)
+        && optStr(d, 'buyerLocation', 120)
+        && d.unit in ['kg', 'tonne', 'bag']
+        && d.unitPriceINR is number && d.unitPriceINR >= 0 && d.unitPriceINR <= 10000000
+        && d.quantity is number && d.quantity > 0 && d.quantity <= 10000000
+        && d.fulfillmentMode in ['pickup', 'delivery']
+        && d.subtotalINR is number && d.subtotalINR >= 0 && d.subtotalINR <= 1000000000
+        && d.deliveryChargeINR is number && d.deliveryChargeINR >= 0 && d.deliveryChargeINR <= 500000
+        && d.totalEstimateINR is number && d.totalEstimateINR >= 0 && d.totalEstimateINR <= 1000500000
+        && optStr(d, 'buyerNote', 500)
+        && optStr(d, 'sellerNote', 400)
+        && d.status in ['pending', 'accepted', 'rejected', 'completed', 'cancelled']
+        && d.stockDeducted is bool
+        && d.createdAt is timestamp
+        && d.updatedAt is timestamp;
+    }
+
+    function isValidWasteActivity(d) {
+      return validStr(d.ownerId, 1, 128)
+        && validStr(d.wasteType, 1, 80)
+        && d.category in ['crop_residue', 'coconut_waste', 'animal_manure', 'organic_material', 'biomass', 'reusable_material', 'other']
+        && d.activityKind in ['recorded', 'composted', 'reused', 'recycled', 'sold', 'biomass_supplied', 'biogas_fed']
+        && d.quantity is number && d.quantity > 0 && d.quantity <= 10000000
+        && d.unit in ['kg', 'tonne', 'bag']
+        && d.quantityKgEstimate is number && d.quantityKgEstimate > 0 && d.quantityKgEstimate <= 1000000000
+        && (!('moistureCondition' in d) || d.moistureCondition in ['dry', 'semi_moist', 'wet', 'unknown'])
+        && optStr(d, 'storageMethod', 120)
+        && optStr(d, 'location', 120)
+        && d.estimatedSavingsINR is number && d.estimatedSavingsINR >= 0 && d.estimatedSavingsINR <= 100000000
+        && d.estimatedIncomeINR is number && d.estimatedIncomeINR >= 0 && d.estimatedIncomeINR <= 100000000
+        && validDateStr(d.date)
+        && optStr(d, 'notes', 600)
+        && d.createdAt is timestamp;
+    }
+
+    function isValidWasteBuyer(d) {
+      return validStr(d.submittedBy, 1, 128)
+        && validStr(d.businessName, 1, 120)
+        && d.buyerCategory in ['compost_maker', 'organic_fertilizer', 'mushroom_grower', 'animal_feed', 'coir_maker', 'biomass_processor', 'recycler', 'agri_input']
+        && validStr(d.acceptedMaterials, 1, 240)
+        && optStr(d, 'village', 80)
+        && optStr(d, 'city', 80)
+        && validStr(d.district, 1, 80)
+        && optStr(d, 'pinCode', 10)
+        && optStr(d, 'contactNote', 240)
+        && d.isVerified is bool
+        && d.createdAt is timestamp;
+    }
+
+    // ---- Collection Rules ----
+
+    match /admins/{uid} {
+      allow get: if isValidId(uid) && isOwner(uid);
+      allow list: if isAdmin();
+      allow write: if false;
+    }
+
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isVerified() && isValidId(userId) && isOwner(userId)
+        && incoming().keys().hasAll(['uid', 'displayName', 'preferredLanguage', 'createdAt', 'updatedAt'])
+        && incoming().keys().hasOnly(['uid', 'displayName', 'email', 'phone', 'village', 'district', 'state', 'preferredLanguage', 'landOwnership', 'totalAreaAcres', 'createdAt', 'updatedAt'])
+        && isValidUserProfile(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerified() && isValidId(userId) && isValidUserProfile(incoming())
+        && (isOwner(userId) || isAdmin())
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'phone', 'village', 'district', 'state', 'preferredLanguage', 'landOwnership', 'totalAreaAcres', 'updatedAt']);
+      allow delete: if isValidId(userId) && (isOwner(userId) || isAdmin());
+    }
+
+    match /farms/{farmId} {
+      allow get: if isValidId(farmId) && isSignedIn() && (existing().ownerId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (existing().ownerId == request.auth.uid || isAdmin());
+      allow create: if isVerified() && isValidId(farmId)
+        && incoming().ownerId == request.auth.uid
+        && incoming().keys().hasAll(['ownerId', 'name', 'areaAcres', 'createdAt', 'updatedAt'])
+        && incoming().keys().hasOnly(['ownerId', 'name', 'village', 'district', 'areaAcres', 'soilType', 'irrigationType', 'notes', 'createdAt', 'updatedAt'])
+        && isValidFarm(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerified() && isValidId(farmId) && isValidFarm(incoming())
+        && (existing().ownerId == request.auth.uid || isAdmin())
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'village', 'district', 'areaAcres', 'soilType', 'irrigationType', 'notes', 'updatedAt']);
+      allow delete: if isVerified() && isValidId(farmId) && (existing().ownerId == request.auth.uid || isAdmin());
+    }
+
+    match /fields/{fieldId} {
+      allow get: if isValidId(fieldId) && isSignedIn() && (existing().ownerId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (existing().ownerId == request.auth.uid || isAdmin());
+      allow create: if isVerified() && isValidId(fieldId)
+        && incoming().ownerId == request.auth.uid
+        && incoming().keys().hasAll(['ownerId', 'farmId', 'name', 'areaAcres', 'createdAt', 'updatedAt'])
+        && incoming().keys().hasOnly(['ownerId', 'farmId', 'name', 'areaAcres', 'soilType', 'currentCrop', 'locationNote', 'createdAt', 'updatedAt'])
+        && isValidFieldPlot(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && exists(/databases/$(database)/documents/farms/$(incoming().farmId))
+        && get(/databases/$(database)/documents/farms/$(incoming().farmId)).data.ownerId == request.auth.uid;
+      allow update: if isVerified() && isValidId(fieldId) && isValidFieldPlot(incoming())
+        && (existing().ownerId == request.auth.uid || isAdmin())
+        && incoming().ownerId == existing().ownerId
+        && incoming().farmId == existing().farmId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'areaAcres', 'soilType', 'currentCrop', 'locationNote', 'updatedAt']);
+      allow delete: if isVerified() && isValidId(fieldId) && (existing().ownerId == request.auth.uid || isAdmin());
+    }
+
+    match /crops/{cropId} {
+      allow get: if isValidId(cropId) && isSignedIn() && (existing().ownerId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (existing().ownerId == request.auth.uid || isAdmin());
+      allow create: if isVerified() && isValidId(cropId)
+        && incoming().ownerId == request.auth.uid
+        && incoming().keys().hasAll(['ownerId', 'cropKey', 'name', 'sowingDate', 'fieldSize', 'fieldUnit', 'status', 'createdAt', 'updatedAt'])
+        && incoming().keys().hasOnly(['ownerId', 'farmId', 'cropKey', 'name', 'variety', 'sowingDate', 'fieldLocation', 'fieldSize', 'fieldUnit', 'notes', 'status', 'harvestYieldKg', 'isDemoSample', 'createdAt', 'updatedAt'])
+        && isValidCrop(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerified() && isValidId(cropId) && isValidCrop(incoming())
+        && (existing().ownerId == request.auth.uid || isAdmin())
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['farmId', 'cropKey', 'name', 'variety', 'sowingDate', 'fieldLocation', 'fieldSize', 'fieldUnit', 'notes', 'status', 'harvestYieldKg', 'updatedAt']);
+      allow delete: if isVerified() && isValidId(cropId) && (existing().ownerId == request.auth.uid || isAdmin());
+    }
+
+    match /farmActivities/{activityId} {
+      allow get: if isValidId(activityId) && isSignedIn() && (existing().ownerId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (existing().ownerId == request.auth.uid || isAdmin());
+      allow create: if isVerified() && isValidId(activityId)
+        && incoming().ownerId == request.auth.uid
+        && incoming().keys().hasAll(['ownerId', 'activityType', 'title', 'date', 'createdAt'])
+        && incoming().keys().hasOnly(['ownerId', 'cropId', 'farmId', 'activityType', 'title', 'amount', 'unit', 'date', 'notes', 'createdAt'])
+        && isValidFarmActivity(incoming())
+        && incoming().createdAt == request.time;
+      allow update: if isVerified() && isValidId(activityId) && isValidFarmActivity(incoming())
+        && (existing().ownerId == request.auth.uid || isAdmin())
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'amount', 'unit', 'date', 'notes', 'activityType']);
+      allow delete: if isVerified() && isValidId(activityId) && (existing().ownerId == request.auth.uid || isAdmin());
+    }
+
+    match /diagnoses/{diagnosisId} {
+      allow get: if isValidId(diagnosisId) && isSignedIn() && (existing().ownerId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (existing().ownerId == request.auth.uid || isAdmin());
+      allow create: if isVerified() && isValidId(diagnosisId)
+        && incoming().ownerId == request.auth.uid
+        && incoming().keys().hasAll(['ownerId', 'kind', 'plantName', 'conditionName', 'isHealthy', 'isUncertain', 'confidencePercent', 'severity', 'description', 'createdAt'])
+        && incoming().keys().hasOnly(['ownerId', 'kind', 'plantName', 'conditionName', 'isHealthy', 'isUncertain', 'confidencePercent', 'severity', 'description', 'expertAdvice', 'symptoms', 'alternatives', 'analyzedAt', 'createdAt'])
+        && isValidDiagnosis(incoming())
+        && incoming().createdAt == request.time;
+      allow delete: if isVerified() && isValidId(diagnosisId) && (existing().ownerId == request.auth.uid || isAdmin());
+    }
+
+    match /soilReports/{reportId} {
+      allow get: if isValidId(reportId) && isSignedIn() && (existing().ownerId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (existing().ownerId == request.auth.uid || isAdmin());
+      allow create: if isVerified() && isValidId(reportId)
+        && incoming().ownerId == request.auth.uid
+        && incoming().keys().hasAll(['ownerId', 'fieldName', 'soilType', 'summary', 'sourceType', 'createdAt'])
+        && incoming().keys().hasOnly(['ownerId', 'fieldName', 'soilType', 'ph', 'nitrogen', 'phosphorus', 'potassium', 'ec', 'organicCarbon', 'healthRating', 'summary', 'recommendations', 'sourceType', 'createdAt'])
+        && isValidSoilReport(incoming())
+        && incoming().createdAt == request.time;
+      allow delete: if isVerified() && isValidId(reportId) && (existing().ownerId == request.auth.uid || isAdmin());
+    }
+
+    match /expenses/{expenseId} {
+      allow get: if isValidId(expenseId) && isSignedIn() && (existing().ownerId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (existing().ownerId == request.auth.uid || isAdmin());
+      allow create: if isVerified() && isValidId(expenseId)
+        && incoming().ownerId == request.auth.uid
+        && incoming().keys().hasAll(['ownerId', 'entryType', 'category', 'amountINR', 'date', 'createdAt'])
+        && incoming().keys().hasOnly(['ownerId', 'entryType', 'category', 'amountINR', 'cropName', 'areaAcres', 'date', 'notes', 'createdAt'])
+        && isValidFinanceEntry(incoming())
+        && incoming().createdAt == request.time;
+      allow update: if isVerified() && isValidId(expenseId) && isValidFinanceEntry(incoming())
+        && (existing().ownerId == request.auth.uid || isAdmin())
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly(['entryType', 'category', 'amountINR', 'cropName', 'areaAcres', 'date', 'notes']);
+      allow delete: if isVerified() && isValidId(expenseId) && (existing().ownerId == request.auth.uid || isAdmin());
+    }
+
+    match /diaryEntries/{entryId} {
+      allow get: if isValidId(entryId) && isSignedIn() && (existing().ownerId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (existing().ownerId == request.auth.uid || isAdmin());
+      allow create: if isVerified() && isValidId(entryId)
+        && incoming().ownerId == request.auth.uid
+        && incoming().keys().hasAll(['ownerId', 'title', 'category', 'content', 'date', 'createdAt'])
+        && incoming().keys().hasOnly(['ownerId', 'title', 'category', 'location', 'weatherNote', 'weatherCondition', 'weatherTempC', 'weatherHumidityPct', 'weatherRainMm', 'weatherWindKmh', 'weatherSource', 'content', 'date', 'createdAt'])
+        && isValidDiaryEntry(incoming())
+        && incoming().createdAt == request.time;
+      allow update: if isVerified() && isValidId(entryId) && isValidDiaryEntry(incoming())
+        && (existing().ownerId == request.auth.uid || isAdmin())
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'category', 'location', 'weatherNote', 'weatherCondition', 'weatherTempC', 'weatherHumidityPct', 'weatherRainMm', 'weatherWindKmh', 'weatherSource', 'content', 'date']);
+      allow delete: if isVerified() && isValidId(entryId) && (existing().ownerId == request.auth.uid || isAdmin());
+    }
+
+    match /notifications/{notifId} {
+      allow get: if isValidId(notifId) && isSignedIn() && (existing().ownerId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (existing().ownerId == request.auth.uid || isAdmin());
+      allow create: if isVerified() && isValidId(notifId)
+        && incoming().ownerId == request.auth.uid
+        && incoming().keys().hasAll(['ownerId', 'title', 'body', 'category', 'read', 'createdAt'])
+        && incoming().keys().hasOnly(['ownerId', 'title', 'body', 'category', 'read', 'createdAt'])
+        && isValidNotification(incoming())
+        && incoming().createdAt == request.time;
+      allow update: if isVerified() && isValidId(notifId) && isValidNotification(incoming())
+        && (existing().ownerId == request.auth.uid || isAdmin())
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly(['read']);
+      allow delete: if isVerified() && isValidId(notifId) && (existing().ownerId == request.auth.uid || isAdmin());
+    }
+
+    match /communityPosts/{postId} {
+      allow get: if isValidId(postId) && isSignedIn() && (existing().hiddenByAdmin == false || existing().authorId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (existing().hiddenByAdmin == false || isAdmin());
+      allow create: if isVerified() && isValidId(postId)
+        && incoming().authorId == request.auth.uid
+        && incoming().likesCount == 0
+        && incoming().reportsCount == 0
+        && incoming().hiddenByAdmin == false
+        && incoming().keys().hasAll(['authorId', 'authorName', 'cropTag', 'title', 'content', 'likesCount', 'reportsCount', 'hiddenByAdmin', 'createdAt', 'updatedAt'])
+        && incoming().keys().hasOnly(['authorId', 'authorName', 'district', 'cropTag', 'title', 'content', 'likesCount', 'reportsCount', 'hiddenByAdmin', 'createdAt', 'updatedAt'])
+        && isValidCommunityPost(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerified() && isValidId(postId) && isValidCommunityPost(incoming())
+        && incoming().authorId == existing().authorId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['hiddenByAdmin', 'reportsCount', 'updatedAt'])) ||
+          (existing().authorId == request.auth.uid && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'content', 'cropTag', 'district', 'updatedAt'])) ||
+          (incoming().diff(existing()).affectedKeys().hasOnly(['likesCount', 'updatedAt']) && incoming().likesCount == existing().likesCount + 1) ||
+          (incoming().diff(existing()).affectedKeys().hasOnly(['reportsCount', 'updatedAt']) && incoming().reportsCount == existing().reportsCount + 1)
+        );
+      allow delete: if isVerified() && isValidId(postId) && (existing().authorId == request.auth.uid || isAdmin());
+
+      match /comments/{commentId} {
+        allow get: if isValidId(postId) && isValidId(commentId) && isSignedIn();
+        allow list: if isSignedIn() && existing().postId == postId;
+        allow create: if isVerified() && isValidId(postId) && isValidId(commentId)
+          && incoming().authorId == request.auth.uid
+          && incoming().keys().hasAll(['postId', 'authorId', 'authorName', 'content', 'createdAt'])
+          && incoming().keys().hasOnly(['postId', 'authorId', 'authorName', 'content', 'createdAt'])
+          && isValidComment(incoming(), postId)
+          && incoming().createdAt == request.time
+          && exists(/databases/$(database)/documents/communityPosts/$(postId));
+        allow delete: if isVerified() && isValidId(postId) && isValidId(commentId) && (existing().authorId == request.auth.uid || isAdmin());
+      }
+    }
+
+    match /consultations/{consultId} {
+      allow get: if isValidId(consultId) && isSignedIn() && (existing().ownerId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (existing().ownerId == request.auth.uid || isAdmin());
+      allow create: if isVerified() && isValidId(consultId)
+        && incoming().ownerId == request.auth.uid
+        && incoming().status == 'open'
+        && incoming().keys().hasAll(['ownerId', 'cropName', 'topic', 'question', 'status', 'createdAt', 'updatedAt'])
+        && incoming().keys().hasOnly(['ownerId', 'cropName', 'topic', 'question', 'status', 'createdAt', 'updatedAt'])
+        && isValidConsultation(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerified() && isValidId(consultId) && isValidConsultation(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'response', 'updatedAt'])) ||
+          (existing().ownerId == request.auth.uid && existing().status != 'closed' && incoming().diff(existing()).affectedKeys().hasOnly(['rating', 'status', 'updatedAt']) && incoming().status in ['answered', 'closed'])
+        );
+      allow delete: if isVerified() && isValidId(consultId) && (existing().ownerId == request.auth.uid || isAdmin());
+    }
+
+    match /satelliteParcels/{parcelId} {
+      allow get: if isValidId(parcelId) && isSignedIn() && (existing().ownerId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (existing().ownerId == request.auth.uid || isAdmin());
+      allow create: if isVerified() && isValidId(parcelId)
+        && incoming().ownerId == request.auth.uid
+        && incoming().keys().hasAll(['ownerId', 'name', 'centerLat', 'centerLng', 'boundaryJson', 'boundaryStatus', 'createdAt', 'updatedAt'])
+        && incoming().keys().hasOnly(['ownerId', 'name', 'village', 'taluk', 'district', 'state', 'pinCode', 'surveyNumber', 'subdivision', 'centerLat', 'centerLng', 'areaAcres', 'areaHectares', 'boundaryJson', 'boundaryStatus', 'sourceType', 'createdAt', 'updatedAt'])
+        && isValidSatelliteParcel(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerified() && isValidId(parcelId) && isValidSatelliteParcel(incoming())
+        && (existing().ownerId == request.auth.uid || isAdmin())
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'village', 'taluk', 'district', 'state', 'pinCode', 'surveyNumber', 'subdivision', 'centerLat', 'centerLng', 'areaAcres', 'areaHectares', 'boundaryJson', 'boundaryStatus', 'sourceType', 'updatedAt']);
+      allow delete: if isVerified() && isValidId(parcelId) && (existing().ownerId == request.auth.uid || isAdmin());
+    }
+
+    match /satelliteSnapshots/{snapshotId} {
+      allow get: if isValidId(snapshotId) && isSignedIn() && (existing().ownerId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (existing().ownerId == request.auth.uid || isAdmin());
+      allow create: if isVerified() && isValidId(snapshotId)
+        && incoming().ownerId == request.auth.uid
+        && incoming().keys().hasAll(['ownerId', 'parcelName', 'observedDate', 'createdAt'])
+        && incoming().keys().hasOnly(['ownerId', 'parcelId', 'parcelName', 'observedDate', 'sceneId', 'cloudCover', 'ndviValue', 'surfaceWetnessPct', 'rootZoneWetnessPct', 'droughtIndicator', 'soilPh', 'soilOrganicCarbon', 'soilTexture', 'notes', 'createdAt'])
+        && isValidSatelliteSnapshot(incoming())
+        && incoming().createdAt == request.time;
+      allow delete: if isVerified() && isValidId(snapshotId) && (existing().ownerId == request.auth.uid || isAdmin());
+    }
+
+    match /equipmentListings/{listingId} {
+      allow get: if isValidId(listingId) && isSignedIn() && (existing().isActive == true || existing().ownerId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (existing().isActive == true || existing().ownerId == request.auth.uid || isAdmin());
+      allow create: if isVerified() && isValidId(listingId)
+        && incoming().ownerId == request.auth.uid
+        && incoming().ownerVerified == (request.auth.token.email_verified == true)
+        && incoming().keys().hasAll(['ownerId', 'ownerName', 'ownerVerified', 'name', 'category', 'condition', 'description', 'generalLocation', 'district', 'state', 'deliveryAvailable', 'isActive', 'createdAt', 'updatedAt'])
+        && incoming().keys().hasOnly(['ownerId', 'ownerName', 'ownerVerified', 'name', 'category', 'brand', 'model', 'manufacturingYear', 'condition', 'description', 'hourlyRateINR', 'dailyRateINR', 'weeklyRateINR', 'depositINR', 'deliveryAvailable', 'deliveryChargeINR', 'generalLocation', 'district', 'state', 'serviceArea', 'isActive', 'availabilityNote', 'thumbnailUrl', 'photoCount', 'createdAt', 'updatedAt'])
+        && isValidEquipmentListing(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerified() && isValidId(listingId) && isValidEquipmentListing(incoming())
+        && (existing().ownerId == request.auth.uid || isAdmin())
+        && incoming().ownerId == existing().ownerId
+        && incoming().ownerVerified == existing().ownerVerified
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['ownerName', 'name', 'category', 'brand', 'model', 'manufacturingYear', 'condition', 'description', 'hourlyRateINR', 'dailyRateINR', 'weeklyRateINR', 'depositINR', 'deliveryAvailable', 'deliveryChargeINR', 'generalLocation', 'district', 'state', 'serviceArea', 'isActive', 'availabilityNote', 'thumbnailUrl', 'photoCount', 'updatedAt']);
+      allow delete: if isVerified() && isValidId(listingId) && (existing().ownerId == request.auth.uid || isAdmin());
+
+      match /photos/{photoId} {
+        allow get: if isValidId(listingId) && isValidId(photoId) && isSignedIn();
+        allow list: if isValidId(listingId) && isSignedIn() && existing().listingId == listingId;
+        allow create: if isVerified() && isValidId(listingId) && isValidId(photoId)
+          && incoming().listingId == listingId
+          && incoming().ownerId == request.auth.uid
+          && incoming().keys().hasAll(['listingId', 'ownerId', 'dataUrl', 'createdAt'])
+          && incoming().keys().hasOnly(['listingId', 'ownerId', 'dataUrl', 'caption', 'createdAt'])
+          && validStr(incoming().dataUrl, 10, 75000)
+          && optStr(incoming(), 'caption', 120)
+          && incoming().createdAt == request.time
+          && exists(/databases/$(database)/documents/equipmentListings/$(listingId))
+          && get(/databases/$(database)/documents/equipmentListings/$(listingId)).data.ownerId == request.auth.uid;
+        allow delete: if isVerified() && isValidId(listingId) && isValidId(photoId) && (existing().ownerId == request.auth.uid || isAdmin());
+      }
+    }
+
+    match /equipmentBlocks/{blockId} {
+      allow get: if isValidId(blockId) && isSignedIn();
+      allow list: if isSignedIn();
+      allow create: if isVerified() && isValidId(blockId)
+        && incoming().ownerId == request.auth.uid
+        && incoming().keys().hasAll(['listingId', 'ownerId', 'bookingId', 'startDate', 'endDate', 'status', 'createdAt'])
+        && incoming().keys().hasOnly(['listingId', 'ownerId', 'bookingId', 'startDate', 'endDate', 'status', 'createdAt'])
+        && isValidEquipmentBlock(incoming())
+        && incoming().status == 'confirmed'
+        && incoming().createdAt == request.time
+        && exists(/databases/$(database)/documents/equipmentListings/$(incoming().listingId))
+        && get(/databases/$(database)/documents/equipmentListings/$(incoming().listingId)).data.ownerId == request.auth.uid;
+      allow update: if isVerified() && isValidId(blockId) && isValidEquipmentBlock(incoming())
+        && (existing().ownerId == request.auth.uid || isAdmin())
+        && incoming().ownerId == existing().ownerId
+        && incoming().listingId == existing().listingId
+        && incoming().bookingId == existing().bookingId
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status'])
+        && incoming().status in ['confirmed', 'completed', 'cancelled'];
+      allow delete: if isVerified() && isValidId(blockId) && (existing().ownerId == request.auth.uid || isAdmin());
+    }
+
+    match /equipmentBookings/{bookingId} {
+      allow get: if isValidId(bookingId) && isSignedIn() && (existing().renterId == request.auth.uid || existing().ownerId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (existing().renterId == request.auth.uid || existing().ownerId == request.auth.uid || isAdmin());
+      allow create: if isVerified() && isValidId(bookingId)
+        && incoming().renterId == request.auth.uid
+        && incoming().renterId != incoming().ownerId
+        && incoming().status == 'pending'
+        && incoming().keys().hasAll(['listingId', 'listingName', 'ownerId', 'ownerName', 'renterId', 'renterName', 'rateUnit', 'unitRateINR', 'duration', 'startDate', 'endDate', 'needsDelivery', 'rentalAmountINR', 'deliveryChargeINR', 'refundableDepositINR', 'estimatedTotalINR', 'status', 'createdAt', 'updatedAt'])
+        && incoming().keys().hasOnly(['listingId', 'listingName', 'listingCategory', 'ownerId', 'ownerName', 'renterId', 'renterName', 'renterLocation', 'rateUnit', 'unitRateINR', 'duration', 'startDate', 'endDate', 'needsDelivery', 'rentalAmountINR', 'deliveryChargeINR', 'refundableDepositINR', 'estimatedTotalINR', 'purposeNote', 'ownerNote', 'status', 'createdAt', 'updatedAt'])
+        && isValidEquipmentBooking(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && exists(/databases/$(database)/documents/equipmentListings/$(incoming().listingId))
+        && get(/databases/$(database)/documents/equipmentListings/$(incoming().listingId)).data.ownerId == incoming().ownerId
+        && get(/databases/$(database)/documents/equipmentListings/$(incoming().listingId)).data.isActive == true;
+      allow update: if isVerified() && isValidId(bookingId) && isValidEquipmentBooking(incoming())
+        && incoming().listingId == existing().listingId
+        && incoming().ownerId == existing().ownerId
+        && incoming().renterId == existing().renterId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'ownerNote', 'updatedAt'])
+        && (
+          (existing().ownerId == request.auth.uid && existing().status == 'pending' && incoming().status in ['accepted', 'rejected']) ||
+          (existing().ownerId == request.auth.uid && existing().status == 'accepted' && incoming().status in ['active', 'completed', 'cancelled']) ||
+          (existing().ownerId == request.auth.uid && existing().status == 'active' && incoming().status == 'completed') ||
+          (existing().renterId == request.auth.uid && existing().status in ['pending', 'accepted'] && incoming().status == 'cancelled') ||
+          isAdmin()
+        );
+      allow delete: if isVerified() && isValidId(bookingId) && ((existing().renterId == request.auth.uid && existing().status == 'pending') || isAdmin());
+
+      match /messages/{messageId} {
+        allow get: if isValidId(bookingId) && isValidId(messageId) && isSignedIn()
+          && exists(/databases/$(database)/documents/equipmentBookings/$(bookingId))
+          && (
+            get(/databases/$(database)/documents/equipmentBookings/$(bookingId)).data.renterId == request.auth.uid ||
+            get(/databases/$(database)/documents/equipmentBookings/$(bookingId)).data.ownerId == request.auth.uid ||
+            isAdmin()
+          );
+        allow list: if isValidId(bookingId) && isSignedIn() && existing().bookingId == bookingId
+          && exists(/databases/$(database)/documents/equipmentBookings/$(bookingId))
+          && (
+            get(/databases/$(database)/documents/equipmentBookings/$(bookingId)).data.renterId == request.auth.uid ||
+            get(/databases/$(database)/documents/equipmentBookings/$(bookingId)).data.ownerId == request.auth.uid ||
+            isAdmin()
+          );
+        allow create: if isVerified() && isValidId(bookingId) && isValidId(messageId)
+          && incoming().bookingId == bookingId
+          && incoming().senderId == request.auth.uid
+          && incoming().keys().hasAll(['bookingId', 'senderId', 'senderName', 'text', 'createdAt'])
+          && incoming().keys().hasOnly(['bookingId', 'senderId', 'senderName', 'text', 'createdAt'])
+          && validStr(incoming().senderName, 1, 80)
+          && validStr(incoming().text, 1, 600)
+          && incoming().createdAt == request.time
+          && exists(/databases/$(database)/documents/equipmentBookings/$(bookingId))
+          && (
+            get(/databases/$(database)/documents/equipmentBookings/$(bookingId)).data.renterId == request.auth.uid ||
+            get(/databases/$(database)/documents/equipmentBookings/$(bookingId)).data.ownerId == request.auth.uid
+          );
+        allow delete: if isVerified() && isValidId(bookingId) && isValidId(messageId) && (existing().senderId == request.auth.uid || isAdmin());
+      }
+    }
+
+    match /equipmentReviews/{reviewId} {
+      allow get: if isValidId(reviewId) && isSignedIn();
+      allow list: if isSignedIn();
+      allow create: if isVerified() && isValidId(reviewId)
+        && reviewId == 'rev_' + incoming().bookingId
+        && incoming().reviewerId == request.auth.uid
+        && incoming().keys().hasAll(['listingId', 'bookingId', 'ownerId', 'reviewerId', 'reviewerName', 'rating', 'comment', 'createdAt'])
+        && incoming().keys().hasOnly(['listingId', 'bookingId', 'ownerId', 'reviewerId', 'reviewerName', 'rating', 'comment', 'createdAt'])
+        && isValidEquipmentReview(incoming())
+        && incoming().createdAt == request.time
+        && exists(/databases/$(database)/documents/equipmentBookings/$(incoming().bookingId))
+        && get(/databases/$(database)/documents/equipmentBookings/$(incoming().bookingId)).data.renterId == request.auth.uid
+        && get(/databases/$(database)/documents/equipmentBookings/$(incoming().bookingId)).data.status == 'completed'
+        && get(/databases/$(database)/documents/equipmentBookings/$(incoming().bookingId)).data.listingId == incoming().listingId
+        && get(/databases/$(database)/documents/equipmentBookings/$(incoming().bookingId)).data.ownerId == incoming().ownerId;
+      allow delete: if isVerified() && isValidId(reviewId) && (existing().reviewerId == request.auth.uid || isAdmin());
+    }
+
+    match /seedListings/{listingId} {
+      allow get: if isValidId(listingId) && isSignedIn() && (existing().isActive == true || existing().ownerId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (existing().isActive == true || existing().ownerId == request.auth.uid || isAdmin());
+      allow create: if isVerified() && isValidId(listingId)
+        && incoming().ownerId == request.auth.uid
+        && incoming().sellerEmailVerified == (request.auth.token.email_verified == true)
+        && incoming().sellerVerified == false
+        && incoming().certificationVerified == false
+        && incoming().keys().hasAll(['ownerId', 'ownerName', 'sellerEmailVerified', 'sellerVerified', 'name', 'cropName', 'category', 'variety', 'seedType', 'isOrganic', 'description', 'availableQty', 'minOrderQty', 'unit', 'pricePerUnitINR', 'certificationClaimed', 'certificationVerified', 'deliveryAvailable', 'deliveryChargeINR', 'pickupAvailable', 'generalLocation', 'district', 'state', 'isActive', 'createdAt', 'updatedAt'])
+        && incoming().keys().hasOnly(['ownerId', 'ownerName', 'sellerEmailVerified', 'sellerVerified', 'name', 'cropName', 'category', 'variety', 'seedType', 'isOrganic', 'description', 'availableQty', 'minOrderQty', 'unit', 'pricePerUnitINR', 'packagingDetails', 'harvestDate', 'germinationPct', 'germinationTestDate', 'storageInfo', 'expiryDate', 'seedTreatment', 'certificationClaimed', 'certificationNumber', 'issuingAuthority', 'lotNumber', 'certificationVerified', 'deliveryAvailable', 'deliveryChargeINR', 'pickupAvailable', 'generalLocation', 'village', 'city', 'district', 'state', 'pinCode', 'isActive', 'thumbnailUrl', 'photoCount', 'createdAt', 'updatedAt'])
+        && isValidSeedListing(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerified() && isValidId(listingId) && isValidSeedListing(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().sellerEmailVerified == existing().sellerEmailVerified
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['sellerVerified', 'certificationVerified', 'isActive', 'updatedAt'])) ||
+          (existing().ownerId == request.auth.uid
+            && incoming().sellerVerified == existing().sellerVerified
+            && incoming().certificationVerified == existing().certificationVerified
+            && incoming().diff(existing()).affectedKeys().hasOnly(['ownerName', 'name', 'cropName', 'category', 'variety', 'seedType', 'isOrganic', 'description', 'availableQty', 'minOrderQty', 'unit', 'pricePerUnitINR', 'packagingDetails', 'harvestDate', 'germinationPct', 'germinationTestDate', 'storageInfo', 'expiryDate', 'seedTreatment', 'certificationClaimed', 'certificationNumber', 'issuingAuthority', 'lotNumber', 'deliveryAvailable', 'deliveryChargeINR', 'pickupAvailable', 'generalLocation', 'village', 'city', 'district', 'state', 'pinCode', 'isActive', 'thumbnailUrl', 'photoCount', 'updatedAt']))
+        );
+      allow delete: if isVerified() && isValidId(listingId) && (existing().ownerId == request.auth.uid || isAdmin());
+
+      match /photos/{photoId} {
+        allow get: if isValidId(listingId) && isValidId(photoId) && isSignedIn();
+        allow list: if isValidId(listingId) && isSignedIn() && existing().listingId == listingId;
+        allow create: if isVerified() && isValidId(listingId) && isValidId(photoId)
+          && incoming().listingId == listingId
+          && incoming().ownerId == request.auth.uid
+          && incoming().keys().hasAll(['listingId', 'ownerId', 'dataUrl', 'createdAt'])
+          && incoming().keys().hasOnly(['listingId', 'ownerId', 'dataUrl', 'caption', 'createdAt'])
+          && validStr(incoming().dataUrl, 10, 75000)
+          && optStr(incoming(), 'caption', 120)
+          && incoming().createdAt == request.time
+          && exists(/databases/$(database)/documents/seedListings/$(listingId))
+          && get(/databases/$(database)/documents/seedListings/$(listingId)).data.ownerId == request.auth.uid;
+        allow delete: if isVerified() && isValidId(listingId) && isValidId(photoId) && (existing().ownerId == request.auth.uid || isAdmin());
+      }
+    }
+
+    match /seedOrders/{orderId} {
+      allow get: if isValidId(orderId) && isSignedIn() && (existing().buyerId == request.auth.uid || existing().sellerId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (existing().buyerId == request.auth.uid || existing().sellerId == request.auth.uid || isAdmin());
+      allow create: if isVerified() && isValidId(orderId)
+        && incoming().buyerId == request.auth.uid
+        && incoming().buyerId != incoming().sellerId
+        && incoming().status == 'pending'
+        && incoming().paymentStatus == 'arrangement_pending'
+        && incoming().stockDeducted == false
+        && incoming().cancellationRequested == false
+        && incoming().receiptConfirmedByBuyer == false
+        && incoming().keys().hasAll(['listingId', 'listingName', 'cropName', 'variety', 'sellerId', 'sellerName', 'buyerId', 'buyerName', 'unit', 'unitPriceINR', 'quantity', 'fulfillmentMode', 'seedSubtotalINR', 'deliveryChargeINR', 'totalEstimateINR', 'paymentMethod', 'paymentStatus', 'status', 'stockDeducted', 'cancellationRequested', 'receiptConfirmedByBuyer', 'createdAt', 'updatedAt'])
+        && incoming().keys().hasOnly(['listingId', 'listingName', 'cropName', 'variety', 'category', 'sellerId', 'sellerName', 'sellerLocation', 'buyerId', 'buyerName', 'buyerLocation', 'unit', 'unitPriceINR', 'quantity', 'fulfillmentMode', 'seedSubtotalINR', 'deliveryChargeINR', 'totalEstimateINR', 'paymentMethod', 'paymentStatus', 'buyerNote', 'sellerNote', 'status', 'stockDeducted', 'cancellationRequested', 'receiptConfirmedByBuyer', 'createdAt', 'updatedAt'])
+        && isValidSeedOrder(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && exists(/databases/$(database)/documents/seedListings/$(incoming().listingId))
+        && get(/databases/$(database)/documents/seedListings/$(incoming().listingId)).data.ownerId == incoming().sellerId
+        && get(/databases/$(database)/documents/seedListings/$(incoming().listingId)).data.isActive == true
+        && get(/databases/$(database)/documents/seedListings/$(incoming().listingId)).data.pricePerUnitINR == incoming().unitPriceINR
+        && get(/databases/$(database)/documents/seedListings/$(incoming().listingId)).data.unit == incoming().unit
+        && incoming().quantity >= get(/databases/$(database)/documents/seedListings/$(incoming().listingId)).data.minOrderQty
+        && incoming().quantity <= get(/databases/$(database)/documents/seedListings/$(incoming().listingId)).data.availableQty
+        && (
+          (incoming().fulfillmentMode == 'pickup' && incoming().deliveryChargeINR == 0 && get(/databases/$(database)/documents/seedListings/$(incoming().listingId)).data.pickupAvailable == true) ||
+          (incoming().fulfillmentMode == 'delivery' && incoming().deliveryChargeINR == get(/databases/$(database)/documents/seedListings/$(incoming().listingId)).data.deliveryChargeINR && get(/databases/$(database)/documents/seedListings/$(incoming().listingId)).data.deliveryAvailable == true)
+        )
+        && math.abs(incoming().seedSubtotalINR - (incoming().unitPriceINR * incoming().quantity)) <= 0.05
+        && math.abs(incoming().totalEstimateINR - (incoming().seedSubtotalINR + incoming().deliveryChargeINR)) <= 0.05;
+      allow update: if isVerified() && isValidId(orderId) && isValidSeedOrder(incoming())
+        && incoming().listingId == existing().listingId
+        && incoming().sellerId == existing().sellerId
+        && incoming().buyerId == existing().buyerId
+        && incoming().paymentStatus == existing().paymentStatus
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (existing().sellerId == request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'sellerNote', 'stockDeducted', 'cancellationRequested', 'updatedAt'])
+            && (
+              (existing().status == 'pending' && incoming().status == 'accepted' && incoming().stockDeducted == true) ||
+              (existing().status == 'pending' && incoming().status == 'rejected' && incoming().stockDeducted == false) ||
+              (existing().status == 'accepted' && incoming().status in ['processing', 'ready_for_pickup', 'shipped', 'delivered', 'cancelled']) ||
+              (existing().status == 'processing' && incoming().status in ['ready_for_pickup', 'shipped', 'delivered', 'cancelled']) ||
+              (existing().status == 'ready_for_pickup' && incoming().status in ['delivered', 'completed', 'cancelled']) ||
+              (existing().status == 'shipped' && incoming().status == 'delivered') ||
+              (existing().status == 'delivered' && incoming().status == 'completed')
+            )) ||
+          (existing().buyerId == request.auth.uid
+            && (
+              (existing().status == 'pending' && incoming().status == 'cancelled' && incoming().stockDeducted == false && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])) ||
+              (existing().status in ['accepted', 'processing', 'ready_for_pickup'] && incoming().cancellationRequested == true && incoming().diff(existing()).affectedKeys().hasOnly(['cancellationRequested', 'buyerNote', 'updatedAt'])) ||
+              (existing().status == 'delivered' && incoming().status == 'completed' && incoming().receiptConfirmedByBuyer == true && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'receiptConfirmedByBuyer', 'updatedAt']))
+            )) ||
+          isAdmin()
+        );
+      allow delete: if isVerified() && isValidId(orderId) && ((existing().buyerId == request.auth.uid && existing().status == 'pending') || isAdmin());
+
+      match /messages/{messageId} {
+        allow get: if isValidId(orderId) && isValidId(messageId) && isSignedIn()
+          && exists(/databases/$(database)/documents/seedOrders/$(orderId))
+          && (
+            get(/databases/$(database)/documents/seedOrders/$(orderId)).data.buyerId == request.auth.uid ||
+            get(/databases/$(database)/documents/seedOrders/$(orderId)).data.sellerId == request.auth.uid ||
+            isAdmin()
+          );
+        allow list: if isValidId(orderId) && isSignedIn() && existing().orderId == orderId
+          && exists(/databases/$(database)/documents/seedOrders/$(orderId))
+          && (
+            get(/databases/$(database)/documents/seedOrders/$(orderId)).data.buyerId == request.auth.uid ||
+            get(/databases/$(database)/documents/seedOrders/$(orderId)).data.sellerId == request.auth.uid ||
+            isAdmin()
+          );
+        allow create: if isVerified() && isValidId(orderId) && isValidId(messageId)
+          && incoming().orderId == orderId
+          && incoming().senderId == request.auth.uid
+          && incoming().keys().hasAll(['orderId', 'senderId', 'senderName', 'text', 'createdAt'])
+          && incoming().keys().hasOnly(['orderId', 'senderId', 'senderName', 'text', 'createdAt'])
+          && validStr(incoming().senderName, 1, 80)
+          && validStr(incoming().text, 1, 600)
+          && incoming().createdAt == request.time
+          && exists(/databases/$(database)/documents/seedOrders/$(orderId))
+          && (
+            get(/databases/$(database)/documents/seedOrders/$(orderId)).data.buyerId == request.auth.uid ||
+            get(/databases/$(database)/documents/seedOrders/$(orderId)).data.sellerId == request.auth.uid
+          );
+        allow delete: if isVerified() && isValidId(orderId) && isValidId(messageId) && (existing().senderId == request.auth.uid || isAdmin());
+      }
+    }
+
+    match /savedSeeds/{saveId} {
+      allow get: if isValidId(saveId) && isSignedIn() && (existing().ownerId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (existing().ownerId == request.auth.uid || isAdmin());
+      allow create: if isVerified() && isValidId(saveId)
+        && saveId == request.auth.uid + '_' + incoming().listingId
+        && incoming().ownerId == request.auth.uid
+        && isValidId(incoming().listingId)
+        && incoming().keys().hasAll(['ownerId', 'listingId', 'createdAt'])
+        && incoming().keys().hasOnly(['ownerId', 'listingId', 'createdAt'])
+        && incoming().createdAt == request.time;
+      allow delete: if isVerified() && isValidId(saveId) && (existing().ownerId == request.auth.uid || isAdmin());
+    }
+
+    match /seedReports/{reportId} {
+      allow get: if isValidId(reportId) && isSignedIn() && (existing().reporterId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (existing().reporterId == request.auth.uid || isAdmin());
+      allow create: if isVerified() && isValidId(reportId)
+        && incoming().reporterId == request.auth.uid
+        && incoming().status == 'open'
+        && incoming().keys().hasAll(['listingId', 'listingName', 'reporterId', 'reason', 'details', 'status', 'createdAt'])
+        && incoming().keys().hasOnly(['listingId', 'listingName', 'reporterId', 'reason', 'details', 'status', 'createdAt'])
+        && isValidSeedReport(incoming())
+        && incoming().createdAt == request.time;
+      allow update: if isAdmin() && isValidId(reportId) && isValidSeedReport(incoming())
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status']);
+      allow delete: if isVerified() && isValidId(reportId) && (existing().reporterId == request.auth.uid || isAdmin());
+    }
+
+    match /seedPriceLogs/{logId} {
+      allow get: if isValidId(logId) && isSignedIn();
+      allow list: if isSignedIn();
+      allow create: if isVerified() && isValidId(logId)
+        && incoming().ownerId == request.auth.uid
+        && incoming().keys().hasAll(['listingId', 'ownerId', 'category', 'cropName', 'variety', 'district', 'unit', 'pricePerUnitINR', 'recordedDate', 'createdAt'])
+        && incoming().keys().hasOnly(['listingId', 'ownerId', 'category', 'cropName', 'variety', 'district', 'unit', 'pricePerUnitINR', 'recordedDate', 'createdAt'])
+        && isValidSeedPriceLog(incoming())
+        && incoming().createdAt == request.time
+        && exists(/databases/$(database)/documents/seedListings/$(incoming().listingId))
+        && get(/databases/$(database)/documents/seedListings/$(incoming().listingId)).data.ownerId == request.auth.uid;
+      allow delete: if isAdmin();
+    }
+
+    match /wasteListings/{listingId} {
+      allow get: if isValidId(listingId) && isSignedIn() && (existing().isActive == true || existing().ownerId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (existing().isActive == true || existing().ownerId == request.auth.uid || isAdmin());
+      allow create: if isVerified() && isValidId(listingId)
+        && incoming().ownerId == request.auth.uid
+        && incoming().sellerEmailVerified == (request.auth.token.email_verified == true)
+        && ((incoming().listingMode == 'share' && incoming().pricePerUnitINR == 0) || (incoming().listingMode == 'sale' && incoming().pricePerUnitINR >= 0))
+        && incoming().keys().hasAll(['ownerId', 'ownerName', 'sellerEmailVerified', 'listingMode', 'title', 'wasteType', 'category', 'description', 'availableQty', 'unit', 'pricePerUnitINR', 'moistureCondition', 'pickupAvailable', 'deliveryAvailable', 'deliveryChargeINR', 'generalLocation', 'district', 'state', 'groupCollection', 'isActive', 'createdAt', 'updatedAt'])
+        && incoming().keys().hasOnly(['ownerId', 'ownerName', 'sellerEmailVerified', 'listingMode', 'title', 'wasteType', 'category', 'description', 'availableQty', 'unit', 'pricePerUnitINR', 'moistureCondition', 'storageMethod', 'collectionDate', 'pickupAvailable', 'deliveryAvailable', 'deliveryChargeINR', 'generalLocation', 'village', 'city', 'district', 'state', 'pinCode', 'groupCollection', 'isActive', 'thumbnailUrl', 'photoCount', 'createdAt', 'updatedAt'])
+        && isValidWasteListing(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerified() && isValidId(listingId) && isValidWasteListing(incoming())
+        && (existing().ownerId == request.auth.uid || isAdmin())
+        && incoming().ownerId == existing().ownerId
+        && incoming().sellerEmailVerified == existing().sellerEmailVerified
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && ((incoming().listingMode == 'share' && incoming().pricePerUnitINR == 0) || (incoming().listingMode == 'sale' && incoming().pricePerUnitINR >= 0))
+        && incoming().diff(existing()).affectedKeys().hasOnly(['ownerName', 'listingMode', 'title', 'wasteType', 'category', 'description', 'availableQty', 'unit', 'pricePerUnitINR', 'moistureCondition', 'storageMethod', 'collectionDate', 'pickupAvailable', 'deliveryAvailable', 'deliveryChargeINR', 'generalLocation', 'village', 'city', 'district', 'state', 'pinCode', 'groupCollection', 'isActive', 'thumbnailUrl', 'photoCount', 'updatedAt']);
+      allow delete: if isVerified() && isValidId(listingId) && (existing().ownerId == request.auth.uid || isAdmin());
+
+      match /photos/{photoId} {
+        allow get: if isValidId(listingId) && isValidId(photoId) && isSignedIn();
+        allow list: if isValidId(listingId) && isSignedIn() && existing().listingId == listingId;
+        allow create: if isVerified() && isValidId(listingId) && isValidId(photoId)
+          && incoming().listingId == listingId
+          && incoming().ownerId == request.auth.uid
+          && incoming().keys().hasAll(['listingId', 'ownerId', 'dataUrl', 'createdAt'])
+          && incoming().keys().hasOnly(['listingId', 'ownerId', 'dataUrl', 'caption', 'createdAt'])
+          && validStr(incoming().dataUrl, 10, 75000)
+          && optStr(incoming(), 'caption', 120)
+          && incoming().createdAt == request.time
+          && exists(/databases/$(database)/documents/wasteListings/$(listingId))
+          && get(/databases/$(database)/documents/wasteListings/$(listingId)).data.ownerId == request.auth.uid;
+        allow delete: if isVerified() && isValidId(listingId) && isValidId(photoId) && (existing().ownerId == request.auth.uid || isAdmin());
+      }
+    }
+
+    match /wasteOrders/{orderId} {
+      allow get: if isValidId(orderId) && isSignedIn() && (existing().buyerId == request.auth.uid || existing().sellerId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (existing().buyerId == request.auth.uid || existing().sellerId == request.auth.uid || isAdmin());
+      allow create: if isVerified() && isValidId(orderId)
+        && incoming().buyerId == request.auth.uid
+        && incoming().buyerId != incoming().sellerId
+        && incoming().status == 'pending'
+        && incoming().stockDeducted == false
+        && incoming().keys().hasAll(['listingId', 'listingTitle', 'wasteType', 'listingMode', 'sellerId', 'sellerName', 'buyerId', 'buyerName', 'unit', 'unitPriceINR', 'quantity', 'fulfillmentMode', 'subtotalINR', 'deliveryChargeINR', 'totalEstimateINR', 'status', 'stockDeducted', 'createdAt', 'updatedAt'])
+        && incoming().keys().hasOnly(['listingId', 'listingTitle', 'wasteType', 'category', 'listingMode', 'sellerId', 'sellerName', 'sellerLocation', 'buyerId', 'buyerName', 'buyerLocation', 'unit', 'unitPriceINR', 'quantity', 'fulfillmentMode', 'subtotalINR', 'deliveryChargeINR', 'totalEstimateINR', 'buyerNote', 'sellerNote', 'status', 'stockDeducted', 'createdAt', 'updatedAt'])
+        && isValidWasteOrder(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && exists(/databases/$(database)/documents/wasteListings/$(incoming().listingId))
+        && get(/databases/$(database)/documents/wasteListings/$(incoming().listingId)).data.ownerId == incoming().sellerId
+        && get(/databases/$(database)/documents/wasteListings/$(incoming().listingId)).data.isActive == true
+        && get(/databases/$(database)/documents/wasteListings/$(incoming().listingId)).data.pricePerUnitINR == incoming().unitPriceINR
+        && get(/databases/$(database)/documents/wasteListings/$(incoming().listingId)).data.unit == incoming().unit
+        && incoming().quantity <= get(/databases/$(database)/documents/wasteListings/$(incoming().listingId)).data.availableQty
+        && (
+          (incoming().fulfillmentMode == 'pickup' && incoming().deliveryChargeINR == 0 && get(/databases/$(database)/documents/wasteListings/$(incoming().listingId)).data.pickupAvailable == true) ||
+          (incoming().fulfillmentMode == 'delivery' && incoming().deliveryChargeINR == get(/databases/$(database)/documents/wasteListings/$(incoming().listingId)).data.deliveryChargeINR && get(/databases/$(database)/documents/wasteListings/$(incoming().listingId)).data.deliveryAvailable == true)
+        )
+        && math.abs(incoming().subtotalINR - (incoming().unitPriceINR * incoming().quantity)) <= 0.05
+        && math.abs(incoming().totalEstimateINR - (incoming().subtotalINR + incoming().deliveryChargeINR)) <= 0.05;
+      allow update: if isVerified() && isValidId(orderId) && isValidWasteOrder(incoming())
+        && incoming().listingId == existing().listingId
+        && incoming().sellerId == existing().sellerId
+        && incoming().buyerId == existing().buyerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (existing().sellerId == request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'sellerNote', 'stockDeducted', 'updatedAt'])
+            && (
+              (existing().status == 'pending' && incoming().status == 'accepted' && incoming().stockDeducted == true) ||
+              (existing().status == 'pending' && incoming().status == 'rejected' && incoming().stockDeducted == false) ||
+              (existing().status == 'accepted' && incoming().status in ['completed', 'cancelled'])
+            )) ||
+          (existing().buyerId == request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+            && existing().status == 'pending' && incoming().status == 'cancelled' && incoming().stockDeducted == false) ||
+          isAdmin()
+        );
+      allow delete: if isVerified() && isValidId(orderId) && ((existing().buyerId == request.auth.uid && existing().status == 'pending') || isAdmin());
+
+      match /messages/{messageId} {
+        allow get: if isValidId(orderId) && isValidId(messageId) && isSignedIn()
+          && exists(/databases/$(database)/documents/wasteOrders/$(orderId))
+          && (
+            get(/databases/$(database)/documents/wasteOrders/$(orderId)).data.buyerId == request.auth.uid ||
+            get(/databases/$(database)/documents/wasteOrders/$(orderId)).data.sellerId == request.auth.uid ||
+            isAdmin()
+          );
+        allow list: if isValidId(orderId) && isSignedIn() && existing().orderId == orderId
+          && exists(/databases/$(database)/documents/wasteOrders/$(orderId))
+          && (
+            get(/databases/$(database)/documents/wasteOrders/$(orderId)).data.buyerId == request.auth.uid ||
+            get(/databases/$(database)/documents/wasteOrders/$(orderId)).data.sellerId == request.auth.uid ||
+            isAdmin()
+          );
+        allow create: if isVerified() && isValidId(orderId) && isValidId(messageId)
+          && incoming().orderId == orderId
+          && incoming().senderId == request.auth.uid
+          && incoming().keys().hasAll(['orderId', 'senderId', 'senderName', 'text', 'createdAt'])
+          && incoming().keys().hasOnly(['orderId', 'senderId', 'senderName', 'text', 'createdAt'])
+          && validStr(incoming().senderName, 1, 80)
+          && validStr(incoming().text, 1, 600)
+          && incoming().createdAt == request.time
+          && exists(/databases/$(database)/documents/wasteOrders/$(orderId))
+          && (
+            get(/databases/$(database)/documents/wasteOrders/$(orderId)).data.buyerId == request.auth.uid ||
+            get(/databases/$(database)/documents/wasteOrders/$(orderId)).data.sellerId == request.auth.uid
+          );
+        allow delete: if isVerified() && isValidId(orderId) && isValidId(messageId) && (existing().senderId == request.auth.uid || isAdmin());
+      }
+    }
+
+    match /wasteActivities/{activityId} {
+      allow get: if isValidId(activityId) && isSignedIn() && (existing().ownerId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (existing().ownerId == request.auth.uid || isAdmin());
+      allow create: if isVerified() && isValidId(activityId)
+        && incoming().ownerId == request.auth.uid
+        && incoming().keys().hasAll(['ownerId', 'wasteType', 'category', 'activityKind', 'quantity', 'unit', 'quantityKgEstimate', 'estimatedSavingsINR', 'estimatedIncomeINR', 'date', 'createdAt'])
+        && incoming().keys().hasOnly(['ownerId', 'wasteType', 'category', 'activityKind', 'quantity', 'unit', 'quantityKgEstimate', 'moistureCondition', 'storageMethod', 'location', 'estimatedSavingsINR', 'estimatedIncomeINR', 'date', 'notes', 'createdAt'])
+        && isValidWasteActivity(incoming())
+        && incoming().createdAt == request.time;
+      allow update: if isVerified() && isValidId(activityId) && isValidWasteActivity(incoming())
+        && (existing().ownerId == request.auth.uid || isAdmin())
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly(['wasteType', 'category', 'activityKind', 'quantity', 'unit', 'quantityKgEstimate', 'moistureCondition', 'storageMethod', 'location', 'estimatedSavingsINR', 'estimatedIncomeINR', 'date', 'notes']);
+      allow delete: if isVerified() && isValidId(activityId) && (existing().ownerId == request.auth.uid || isAdmin());
+    }
+
+    match /wasteBuyers/{buyerId} {
+      allow get: if isValidId(buyerId) && isSignedIn();
+      allow list: if isSignedIn();
+      allow create: if isVerified() && isValidId(buyerId)
+        && incoming().submittedBy == request.auth.uid
+        && incoming().isVerified == false
+        && incoming().keys().hasAll(['submittedBy', 'businessName', 'buyerCategory', 'acceptedMaterials', 'district', 'isVerified', 'createdAt'])
+        && incoming().keys().hasOnly(['submittedBy', 'businessName', 'buyerCategory', 'acceptedMaterials', 'village', 'city', 'district', 'pinCode', 'contactNote', 'isVerified', 'createdAt'])
+        && isValidWasteBuyer(incoming())
+        && incoming().createdAt == request.time;
+      allow update: if isAdmin() && isValidId(buyerId) && isValidWasteBuyer(incoming())
+        && incoming().submittedBy == existing().submittedBy
+        && incoming().diff(existing()).affectedKeys().hasOnly(['isVerified', 'businessName', 'buyerCategory', 'acceptedMaterials', 'contactNote']);
+      allow delete: if isVerified() && isValidId(buyerId) && (existing().submittedBy == request.auth.uid || isAdmin());
+    }
+
+    match /savedWasteIdeas/{saveId} {
+      allow get: if isValidId(saveId) && isSignedIn() && (existing().ownerId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (existing().ownerId == request.auth.uid || isAdmin());
+      allow create: if isVerified() && isValidId(saveId)
+        && saveId == request.auth.uid + '_' + incoming().ideaKey
+        && incoming().ownerId == request.auth.uid
+        && validStr(incoming().ideaKey, 1, 80)
+        && validStr(incoming().ideaTitle, 1, 140)
+        && incoming().keys().hasAll(['ownerId', 'ideaKey', 'ideaTitle', 'createdAt'])
+        && incoming().keys().hasOnly(['ownerId', 'ideaKey', 'ideaTitle', 'createdAt'])
+        && incoming().createdAt == request.time;
+      allow delete: if isVerified() && isValidId(saveId) && (existing().ownerId == request.auth.uid || isAdmin());
+    }
+  }
+}

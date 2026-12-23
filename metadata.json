@@ -1,0 +1,6 @@
+{
+  "name": "பசுமைத் தொழில்",
+  "description": "விவசாயத்தின் அறிவார்ந்த காவலன் — Smart Agriculture Mobile App with GPS Weather, AI Plant Doctor, Crop Growth Tracking, and Tamil Voice AI Assistant.",
+  "requestFramePermissions": ["camera", "microphone", "geolocation"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

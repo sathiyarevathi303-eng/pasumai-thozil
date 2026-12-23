@@ -1,0 +1,877 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Private farmer account profile containing PII isolated strictly to the owner and admins.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayName": { "type": "string", "maxLength": 120 },
+        "email": { "type": "string", "format": "email", "maxLength": 160 },
+        "phone": { "type": "string", "maxLength": 24 },
+        "village": { "type": "string", "maxLength": 100 },
+        "district": { "type": "string", "maxLength": 100 },
+        "state": { "type": "string", "maxLength": 80 },
+        "preferredLanguage": { "type": "string", "enum": ["ta", "en", "hi"] },
+        "landOwnership": { "type": "string", "enum": ["owned", "leased", "shared", "other"] },
+        "totalAreaAcres": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "displayName", "preferredLanguage", "createdAt", "updatedAt"]
+    },
+    "AdminRecord": {
+      "title": "AdminRecord",
+      "description": "Read-only admin membership flag managed out-of-band.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128 },
+        "grantedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid"]
+    },
+    "Farm": {
+      "title": "Farm",
+      "description": "Agricultural farm owned by a farmer.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "maxLength": 120 },
+        "village": { "type": "string", "maxLength": 100 },
+        "district": { "type": "string", "maxLength": 100 },
+        "areaAcres": { "type": "number" },
+        "soilType": { "type": "string", "maxLength": 80 },
+        "irrigationType": { "type": "string", "maxLength": 80 },
+        "notes": { "type": "string", "maxLength": 600 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "name", "areaAcres", "createdAt", "updatedAt"]
+    },
+    "FieldPlot": {
+      "title": "FieldPlot",
+      "description": "Individual field or plot inside a farm.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "farmId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "maxLength": 100 },
+        "areaAcres": { "type": "number" },
+        "soilType": { "type": "string", "maxLength": 80 },
+        "currentCrop": { "type": "string", "maxLength": 80 },
+        "locationNote": { "type": "string", "maxLength": 160 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "farmId", "name", "areaAcres", "createdAt", "updatedAt"]
+    },
+    "Crop": {
+      "title": "Crop",
+      "description": "Tracked crop planting record with stage schedule.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "farmId": { "type": "string", "maxLength": 128 },
+        "cropKey": { "type": "string", "maxLength": 40 },
+        "name": { "type": "string", "maxLength": 100 },
+        "variety": { "type": "string", "maxLength": 100 },
+        "sowingDate": { "type": "string", "maxLength": 10, "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "fieldLocation": { "type": "string", "maxLength": 160 },
+        "fieldSize": { "type": "string", "maxLength": 24 },
+        "fieldUnit": { "type": "string", "enum": ["acre", "cent", "hectare"] },
+        "notes": { "type": "string", "maxLength": 600 },
+        "status": { "type": "string", "enum": ["active", "harvested", "archived"] },
+        "harvestYieldKg": { "type": "number" },
+        "isDemoSample": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "cropKey", "name", "sowingDate", "fieldSize", "fieldUnit", "status", "createdAt", "updatedAt"]
+    },
+    "FarmActivity": {
+      "title": "FarmActivity",
+      "description": "Daily farm activity, irrigation, fertilizer, or harvest log entry.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "cropId": { "type": "string", "maxLength": 128 },
+        "farmId": { "type": "string", "maxLength": 128 },
+        "activityType": { "type": "string", "enum": ["irrigation", "fertilizer", "spray", "weeding", "harvest", "soil", "observation", "other"] },
+        "title": { "type": "string", "maxLength": 140 },
+        "amount": { "type": "string", "maxLength": 40 },
+        "unit": { "type": "string", "maxLength": 30 },
+        "date": { "type": "string", "maxLength": 10, "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "notes": { "type": "string", "maxLength": 600 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "activityType", "title", "date", "createdAt"]
+    },
+    "DiagnosisRecord": {
+      "title": "DiagnosisRecord",
+      "description": "Saved AI Plant Disease or Pest Identification screening record (no large base64 blobs).",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "kind": { "type": "string", "enum": ["disease", "pest"] },
+        "plantName": { "type": "string", "maxLength": 120 },
+        "conditionName": { "type": "string", "maxLength": 160 },
+        "isHealthy": { "type": "boolean" },
+        "isUncertain": { "type": "boolean" },
+        "confidencePercent": { "type": "number" },
+        "severity": { "type": "string", "enum": ["none", "low", "moderate", "high", "unknown"] },
+        "description": { "type": "string", "maxLength": 1500 },
+        "expertAdvice": { "type": "string", "maxLength": 1500 },
+        "symptoms": { "type": "array" },
+        "alternatives": { "type": "array" },
+        "analyzedAt": { "type": "string", "maxLength": 40 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "kind", "plantName", "conditionName", "isHealthy", "isUncertain", "confidencePercent", "severity", "description", "createdAt"]
+    },
+    "SoilReport": {
+      "title": "SoilReport",
+      "description": "Soil health test inputs and AI interpretation summary.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "fieldName": { "type": "string", "maxLength": 120 },
+        "soilType": { "type": "string", "maxLength": 80 },
+        "ph": { "type": "number" },
+        "nitrogen": { "type": "number" },
+        "phosphorus": { "type": "number" },
+        "potassium": { "type": "number" },
+        "ec": { "type": "number" },
+        "organicCarbon": { "type": "number" },
+        "healthRating": { "type": "string", "maxLength": 60 },
+        "summary": { "type": "string", "maxLength": 1800 },
+        "recommendations": { "type": "array" },
+        "sourceType": { "type": "string", "enum": ["manual_lab", "uploaded_report"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "fieldName", "soilType", "summary", "sourceType", "createdAt"]
+    },
+    "FinanceEntry": {
+      "title": "FinanceEntry",
+      "description": "Farm expense or harvest revenue ledger item.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "entryType": { "type": "string", "enum": ["expense", "income"] },
+        "category": { "type": "string", "maxLength": 50 },
+        "amountINR": { "type": "number" },
+        "cropName": { "type": "string", "maxLength": 100 },
+        "areaAcres": { "type": "number" },
+        "date": { "type": "string", "maxLength": 10, "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "notes": { "type": "string", "maxLength": 400 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "entryType", "category", "amountINR", "date", "createdAt"]
+    },
+    "DiaryEntry": {
+      "title": "DiaryEntry",
+      "description": "Digital farm diary observation entry with location and live/historical/manual weather metadata.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "maxLength": 140 },
+        "category": { "type": "string", "maxLength": 80 },
+        "location": { "type": "string", "maxLength": 180 },
+        "weatherNote": { "type": "string", "maxLength": 240 },
+        "weatherCondition": { "type": "string", "maxLength": 60 },
+        "weatherTempC": { "type": "number" },
+        "weatherHumidityPct": { "type": "number" },
+        "weatherRainMm": { "type": "number" },
+        "weatherWindKmh": { "type": "number" },
+        "weatherSource": { "type": "string", "enum": ["live", "historical", "manual"] },
+        "content": { "type": "string", "maxLength": 2000 },
+        "date": { "type": "string", "maxLength": 10, "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "title", "category", "content", "date", "createdAt"]
+    },
+    "NotificationItem": {
+      "title": "NotificationItem",
+      "description": "Owner-scoped alert or farming reminder.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "maxLength": 140 },
+        "body": { "type": "string", "maxLength": 500 },
+        "category": { "type": "string", "enum": ["weather", "crop", "disease", "irrigation", "market", "scheme", "system"] },
+        "read": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "title", "body", "category", "read", "createdAt"]
+    },
+    "CommunityPost": {
+      "title": "CommunityPost",
+      "description": "Farmer community discussion post without exposing email or phone PII.",
+      "type": "object",
+      "properties": {
+        "authorId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorName": { "type": "string", "maxLength": 80 },
+        "district": { "type": "string", "maxLength": 80 },
+        "cropTag": { "type": "string", "maxLength": 50 },
+        "title": { "type": "string", "maxLength": 160 },
+        "content": { "type": "string", "maxLength": 2000 },
+        "likesCount": { "type": "number" },
+        "reportsCount": { "type": "number" },
+        "hiddenByAdmin": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["authorId", "authorName", "cropTag", "title", "content", "likesCount", "reportsCount", "hiddenByAdmin", "createdAt", "updatedAt"]
+    },
+    "CommunityComment": {
+      "title": "CommunityComment",
+      "description": "Comment on a community post.",
+      "type": "object",
+      "properties": {
+        "postId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorName": { "type": "string", "maxLength": 80 },
+        "content": { "type": "string", "maxLength": 800 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["postId", "authorId", "authorName", "content", "createdAt"]
+    },
+    "ConsultationRequest": {
+      "title": "ConsultationRequest",
+      "description": "Agricultural consultation question submitted by a farmer for KVK/extension desk review.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "cropName": { "type": "string", "maxLength": 100 },
+        "topic": { "type": "string", "maxLength": 120 },
+        "question": { "type": "string", "maxLength": 2000 },
+        "status": { "type": "string", "enum": ["open", "answered", "closed"] },
+        "response": { "type": "string", "maxLength": 2000 },
+        "rating": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "cropName", "topic", "question", "status", "createdAt", "updatedAt"]
+    },
+    "SatelliteParcel": {
+      "title": "SatelliteParcel",
+      "description": "Private farmer farmland boundary and location metadata isolated strictly to owner and admins.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "maxLength": 120 },
+        "village": { "type": "string", "maxLength": 120 },
+        "taluk": { "type": "string", "maxLength": 120 },
+        "district": { "type": "string", "maxLength": 120 },
+        "state": { "type": "string", "maxLength": 100 },
+        "pinCode": { "type": "string", "maxLength": 16 },
+        "surveyNumber": { "type": "string", "maxLength": 60 },
+        "subdivision": { "type": "string", "maxLength": 60 },
+        "centerLat": { "type": "number" },
+        "centerLng": { "type": "number" },
+        "areaAcres": { "type": "number" },
+        "areaHectares": { "type": "number" },
+        "boundaryJson": { "type": "string", "maxLength": 6000 },
+        "boundaryStatus": { "type": "string", "enum": ["drawn", "area_only", "survey_unverified"] },
+        "sourceType": { "type": "string", "maxLength": 40 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "name", "centerLat", "centerLng", "boundaryJson", "boundaryStatus", "createdAt", "updatedAt"]
+    },
+    "SatelliteSnapshot": {
+      "title": "SatelliteSnapshot",
+      "description": "Historical satellite observation snapshot saved privately by a farmer for comparison over time.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "parcelId": { "type": "string", "maxLength": 128 },
+        "parcelName": { "type": "string", "maxLength": 120 },
+        "observedDate": { "type": "string", "maxLength": 10, "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "sceneId": { "type": "string", "maxLength": 120 },
+        "cloudCover": { "type": "number" },
+        "ndviValue": { "type": "number" },
+        "surfaceWetnessPct": { "type": "number" },
+        "rootZoneWetnessPct": { "type": "number" },
+        "droughtIndicator": { "type": "string", "maxLength": 40 },
+        "soilPh": { "type": "number" },
+        "soilOrganicCarbon": { "type": "number" },
+        "soilTexture": { "type": "string", "maxLength": 60 },
+        "notes": { "type": "string", "maxLength": 600 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "parcelName", "observedDate", "createdAt"]
+    },
+    "EquipmentListing": {
+      "title": "EquipmentListing",
+      "description": "Farmer-owned agricultural equipment listed for peer-to-peer rental. Excludes exact private home address.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerName": { "type": "string", "maxLength": 80 },
+        "ownerVerified": { "type": "boolean" },
+        "name": { "type": "string", "maxLength": 120 },
+        "category": { "type": "string", "enum": ["tractor", "rotavator", "cultivator_plough", "harvester", "seeder", "sprayer", "water_pump", "drip_irrigation", "drone", "trailer", "thresher", "other"] },
+        "brand": { "type": "string", "maxLength": 80 },
+        "model": { "type": "string", "maxLength": 80 },
+        "manufacturingYear": { "type": "number" },
+        "condition": { "type": "string", "enum": ["excellent", "good", "fair"] },
+        "description": { "type": "string", "maxLength": 1200 },
+        "hourlyRateINR": { "type": "number" },
+        "dailyRateINR": { "type": "number" },
+        "weeklyRateINR": { "type": "number" },
+        "depositINR": { "type": "number" },
+        "deliveryAvailable": { "type": "boolean" },
+        "deliveryChargeINR": { "type": "number" },
+        "generalLocation": { "type": "string", "maxLength": 120 },
+        "district": { "type": "string", "maxLength": 80 },
+        "state": { "type": "string", "maxLength": 80 },
+        "serviceArea": { "type": "string", "maxLength": 160 },
+        "isActive": { "type": "boolean" },
+        "availabilityNote": { "type": "string", "maxLength": 240 },
+        "thumbnailUrl": { "type": "string", "maxLength": 35000 },
+        "photoCount": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "ownerName", "ownerVerified", "name", "category", "condition", "description", "generalLocation", "district", "state", "deliveryAvailable", "isActive", "createdAt", "updatedAt"]
+    },
+    "EquipmentPhoto": {
+      "title": "EquipmentPhoto",
+      "description": "Compressed photo document stored inside equipment listing subcollection.",
+      "type": "object",
+      "properties": {
+        "listingId": { "type": "string", "maxLength": 128 },
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "dataUrl": { "type": "string", "maxLength": 75000 },
+        "caption": { "type": "string", "maxLength": 120 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["listingId", "ownerId", "dataUrl", "createdAt"]
+    },
+    "EquipmentBlock": {
+      "title": "EquipmentBlock",
+      "description": "Zero-PII confirmed rental date block used to display availability calendar and prevent overlapping bookings.",
+      "type": "object",
+      "properties": {
+        "listingId": { "type": "string", "maxLength": 128 },
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "bookingId": { "type": "string", "maxLength": 128 },
+        "startDate": { "type": "string", "maxLength": 10, "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "endDate": { "type": "string", "maxLength": 10, "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "status": { "type": "string", "enum": ["confirmed", "completed", "cancelled"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["listingId", "ownerId", "bookingId", "startDate", "endDate", "status", "createdAt"]
+    },
+    "EquipmentBooking": {
+      "title": "EquipmentBooking",
+      "description": "Private peer-to-peer rental booking request visible only to renter, equipment owner, and admins.",
+      "type": "object",
+      "properties": {
+        "listingId": { "type": "string", "maxLength": 128 },
+        "listingName": { "type": "string", "maxLength": 120 },
+        "listingCategory": { "type": "string", "maxLength": 40 },
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "ownerName": { "type": "string", "maxLength": 80 },
+        "renterId": { "type": "string", "maxLength": 128 },
+        "renterName": { "type": "string", "maxLength": 80 },
+        "renterLocation": { "type": "string", "maxLength": 120 },
+        "rateUnit": { "type": "string", "enum": ["hourly", "daily", "weekly"] },
+        "unitRateINR": { "type": "number" },
+        "duration": { "type": "number" },
+        "startDate": { "type": "string", "maxLength": 10, "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "endDate": { "type": "string", "maxLength": 10, "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "needsDelivery": { "type": "boolean" },
+        "rentalAmountINR": { "type": "number" },
+        "deliveryChargeINR": { "type": "number" },
+        "refundableDepositINR": { "type": "number" },
+        "estimatedTotalINR": { "type": "number" },
+        "purposeNote": { "type": "string", "maxLength": 500 },
+        "ownerNote": { "type": "string", "maxLength": 400 },
+        "status": { "type": "string", "enum": ["pending", "accepted", "rejected", "active", "completed", "cancelled"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["listingId", "listingName", "ownerId", "ownerName", "renterId", "renterName", "rateUnit", "unitRateINR", "duration", "startDate", "endDate", "needsDelivery", "rentalAmountINR", "deliveryChargeINR", "refundableDepositINR", "estimatedTotalINR", "status", "createdAt", "updatedAt"]
+    },
+    "BookingMessage": {
+      "title": "BookingMessage",
+      "description": "In-app private message between renter and equipment owner inside a booking.",
+      "type": "object",
+      "properties": {
+        "bookingId": { "type": "string", "maxLength": 128 },
+        "senderId": { "type": "string", "maxLength": 128 },
+        "senderName": { "type": "string", "maxLength": 80 },
+        "text": { "type": "string", "maxLength": 600 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["bookingId", "senderId", "senderName", "text", "createdAt"]
+    },
+    "EquipmentReview": {
+      "title": "EquipmentReview",
+      "description": "Verified review tied strictly to a single completed rental booking.",
+      "type": "object",
+      "properties": {
+        "listingId": { "type": "string", "maxLength": 128 },
+        "bookingId": { "type": "string", "maxLength": 128 },
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "reviewerId": { "type": "string", "maxLength": 128 },
+        "reviewerName": { "type": "string", "maxLength": 80 },
+        "rating": { "type": "number" },
+        "comment": { "type": "string", "maxLength": 600 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["listingId", "bookingId", "ownerId", "reviewerId", "reviewerName", "rating", "comment", "createdAt"]
+    },
+    "SeedListing": {
+      "title": "SeedListing",
+      "description": "Farmer or seller seed listing in the marketplace. Excludes private phone numbers and exact home addresses.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerName": { "type": "string", "maxLength": 80 },
+        "sellerEmailVerified": { "type": "boolean" },
+        "sellerVerified": { "type": "boolean" },
+        "name": { "type": "string", "maxLength": 120 },
+        "cropName": { "type": "string", "maxLength": 80 },
+        "category": { "type": "string", "enum": ["paddy", "wheat", "maize", "millet", "groundnut", "cotton", "vegetable", "fruit", "pulses", "oilseed", "organic", "other"] },
+        "variety": { "type": "string", "maxLength": 80 },
+        "seedType": { "type": "string", "enum": ["open_pollinated", "hybrid", "heirloom", "certified", "farm_saved", "other"] },
+        "isOrganic": { "type": "boolean" },
+        "description": { "type": "string", "maxLength": 1500 },
+        "availableQty": { "type": "number" },
+        "minOrderQty": { "type": "number" },
+        "unit": { "type": "string", "enum": ["kg", "g", "packet"] },
+        "pricePerUnitINR": { "type": "number" },
+        "packagingDetails": { "type": "string", "maxLength": 160 },
+        "harvestDate": { "type": "string", "maxLength": 10, "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "germinationPct": { "type": "number" },
+        "germinationTestDate": { "type": "string", "maxLength": 10, "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "storageInfo": { "type": "string", "maxLength": 240 },
+        "expiryDate": { "type": "string", "maxLength": 10, "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "seedTreatment": { "type": "string", "maxLength": 200 },
+        "certificationClaimed": { "type": "boolean" },
+        "certificationNumber": { "type": "string", "maxLength": 80 },
+        "issuingAuthority": { "type": "string", "maxLength": 120 },
+        "lotNumber": { "type": "string", "maxLength": 80 },
+        "certificationVerified": { "type": "boolean" },
+        "deliveryAvailable": { "type": "boolean" },
+        "deliveryChargeINR": { "type": "number" },
+        "pickupAvailable": { "type": "boolean" },
+        "generalLocation": { "type": "string", "maxLength": 120 },
+        "village": { "type": "string", "maxLength": 80 },
+        "city": { "type": "string", "maxLength": 80 },
+        "district": { "type": "string", "maxLength": 80 },
+        "state": { "type": "string", "maxLength": 80 },
+        "pinCode": { "type": "string", "maxLength": 10 },
+        "isActive": { "type": "boolean" },
+        "thumbnailUrl": { "type": "string", "maxLength": 35000 },
+        "photoCount": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "ownerName", "sellerEmailVerified", "sellerVerified", "name", "cropName", "category", "variety", "seedType", "isOrganic", "description", "availableQty", "minOrderQty", "unit", "pricePerUnitINR", "certificationClaimed", "certificationVerified", "deliveryAvailable", "deliveryChargeINR", "pickupAvailable", "generalLocation", "district", "state", "isActive", "createdAt", "updatedAt"]
+    },
+    "SeedPhoto": {
+      "title": "SeedPhoto",
+      "description": "Compressed seed photo stored inside listing subcollection.",
+      "type": "object",
+      "properties": {
+        "listingId": { "type": "string", "maxLength": 128 },
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "dataUrl": { "type": "string", "maxLength": 75000 },
+        "caption": { "type": "string", "maxLength": 120 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["listingId", "ownerId", "dataUrl", "createdAt"]
+    },
+    "SeedOrder": {
+      "title": "SeedOrder",
+      "description": "Participant-private seed purchase request/order with server-verified pricing bounds and inventory tracking.",
+      "type": "object",
+      "properties": {
+        "listingId": { "type": "string", "maxLength": 128 },
+        "listingName": { "type": "string", "maxLength": 120 },
+        "cropName": { "type": "string", "maxLength": 80 },
+        "variety": { "type": "string", "maxLength": 80 },
+        "category": { "type": "string", "maxLength": 40 },
+        "sellerId": { "type": "string", "maxLength": 128 },
+        "sellerName": { "type": "string", "maxLength": 80 },
+        "sellerLocation": { "type": "string", "maxLength": 120 },
+        "buyerId": { "type": "string", "maxLength": 128 },
+        "buyerName": { "type": "string", "maxLength": 80 },
+        "buyerLocation": { "type": "string", "maxLength": 120 },
+        "unit": { "type": "string", "enum": ["kg", "g", "packet"] },
+        "unitPriceINR": { "type": "number" },
+        "quantity": { "type": "number" },
+        "fulfillmentMode": { "type": "string", "enum": ["delivery", "pickup"] },
+        "seedSubtotalINR": { "type": "number" },
+        "deliveryChargeINR": { "type": "number" },
+        "totalEstimateINR": { "type": "number" },
+        "paymentMethod": { "type": "string", "enum": ["arrange_with_seller", "cash_on_pickup", "cash_on_delivery"] },
+        "paymentStatus": { "type": "string", "enum": ["arrangement_pending", "paid_verified_by_provider"] },
+        "buyerNote": { "type": "string", "maxLength": 500 },
+        "sellerNote": { "type": "string", "maxLength": 400 },
+        "status": { "type": "string", "enum": ["pending", "accepted", "rejected", "processing", "ready_for_pickup", "shipped", "delivered", "completed", "cancelled"] },
+        "stockDeducted": { "type": "boolean" },
+        "cancellationRequested": { "type": "boolean" },
+        "receiptConfirmedByBuyer": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["listingId", "listingName", "cropName", "variety", "sellerId", "sellerName", "buyerId", "buyerName", "unit", "unitPriceINR", "quantity", "fulfillmentMode", "seedSubtotalINR", "deliveryChargeINR", "totalEstimateINR", "paymentMethod", "paymentStatus", "status", "stockDeducted", "cancellationRequested", "receiptConfirmedByBuyer", "createdAt", "updatedAt"]
+    },
+    "SeedOrderMessage": {
+      "title": "SeedOrderMessage",
+      "description": "Private in-app chat message between seed buyer and seller inside an order.",
+      "type": "object",
+      "properties": {
+        "orderId": { "type": "string", "maxLength": 128 },
+        "senderId": { "type": "string", "maxLength": 128 },
+        "senderName": { "type": "string", "maxLength": 80 },
+        "text": { "type": "string", "maxLength": 600 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["orderId", "senderId", "senderName", "text", "createdAt"]
+    },
+    "SavedSeed": {
+      "title": "SavedSeed",
+      "description": "Farmer's saved/bookmarked seed listing reference.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "listingId": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "listingId", "createdAt"]
+    },
+    "SeedReport": {
+      "title": "SeedReport",
+      "description": "Report submitted by a verified farmer for misleading, expired, or incorrect seed listings.",
+      "type": "object",
+      "properties": {
+        "listingId": { "type": "string", "maxLength": 128 },
+        "listingName": { "type": "string", "maxLength": 120 },
+        "reporterId": { "type": "string", "maxLength": 128 },
+        "reason": { "type": "string", "enum": ["misleading_info", "expired_seed", "fake_certification", "incorrect_price", "spam_other"] },
+        "details": { "type": "string", "maxLength": 600 },
+        "status": { "type": "string", "enum": ["open", "reviewed", "resolved"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["listingId", "listingName", "reporterId", "reason", "details", "status", "createdAt"]
+    },
+    "SeedPriceLog": {
+      "title": "SeedPriceLog",
+      "description": "Observed real marketplace listing price snapshot for honest price trend analysis.",
+      "type": "object",
+      "properties": {
+        "listingId": { "type": "string", "maxLength": 128 },
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "category": { "type": "string", "maxLength": 40 },
+        "cropName": { "type": "string", "maxLength": 80 },
+        "variety": { "type": "string", "maxLength": 80 },
+        "district": { "type": "string", "maxLength": 80 },
+        "unit": { "type": "string", "enum": ["kg", "g", "packet"] },
+        "pricePerUnitINR": { "type": "number" },
+        "recordedDate": { "type": "string", "maxLength": 10, "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["listingId", "ownerId", "category", "cropName", "variety", "district", "unit", "pricePerUnitINR", "recordedDate", "createdAt"]
+    },
+    "WasteListing": {
+      "title": "WasteListing",
+      "description": "Agricultural waste or reusable farm material listed for sale or free community sharing. Excludes exact private home address and phone number.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerName": { "type": "string", "maxLength": 80 },
+        "sellerEmailVerified": { "type": "boolean" },
+        "listingMode": { "type": "string", "enum": ["sale", "share"] },
+        "title": { "type": "string", "maxLength": 120 },
+        "wasteType": { "type": "string", "maxLength": 80 },
+        "category": { "type": "string", "enum": ["crop_residue", "coconut_waste", "animal_manure", "organic_material", "biomass", "reusable_material", "other"] },
+        "description": { "type": "string", "maxLength": 1500 },
+        "availableQty": { "type": "number" },
+        "unit": { "type": "string", "enum": ["kg", "tonne", "bag"] },
+        "pricePerUnitINR": { "type": "number" },
+        "moistureCondition": { "type": "string", "enum": ["dry", "semi_moist", "wet", "unknown"] },
+        "storageMethod": { "type": "string", "maxLength": 120 },
+        "collectionDate": { "type": "string", "maxLength": 10, "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "pickupAvailable": { "type": "boolean" },
+        "deliveryAvailable": { "type": "boolean" },
+        "deliveryChargeINR": { "type": "number" },
+        "generalLocation": { "type": "string", "maxLength": 120 },
+        "village": { "type": "string", "maxLength": 80 },
+        "city": { "type": "string", "maxLength": 80 },
+        "district": { "type": "string", "maxLength": 80 },
+        "state": { "type": "string", "maxLength": 80 },
+        "pinCode": { "type": "string", "maxLength": 10 },
+        "groupCollection": { "type": "boolean" },
+        "isActive": { "type": "boolean" },
+        "thumbnailUrl": { "type": "string", "maxLength": 35000 },
+        "photoCount": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "ownerName", "sellerEmailVerified", "listingMode", "title", "wasteType", "category", "description", "availableQty", "unit", "pricePerUnitINR", "moistureCondition", "pickupAvailable", "deliveryAvailable", "deliveryChargeINR", "generalLocation", "district", "state", "groupCollection", "isActive", "createdAt", "updatedAt"]
+    },
+    "WastePhoto": {
+      "title": "WastePhoto",
+      "description": "Compressed photo for an agricultural waste listing.",
+      "type": "object",
+      "properties": {
+        "listingId": { "type": "string", "maxLength": 128 },
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "dataUrl": { "type": "string", "maxLength": 75000 },
+        "caption": { "type": "string", "maxLength": 120 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["listingId", "ownerId", "dataUrl", "createdAt"]
+    },
+    "WasteOrder": {
+      "title": "WasteOrder",
+      "description": "Participant-private purchase or free-collection request for agricultural waste with server-verified pricing bounds.",
+      "type": "object",
+      "properties": {
+        "listingId": { "type": "string", "maxLength": 128 },
+        "listingTitle": { "type": "string", "maxLength": 120 },
+        "wasteType": { "type": "string", "maxLength": 80 },
+        "category": { "type": "string", "maxLength": 40 },
+        "listingMode": { "type": "string", "enum": ["sale", "share"] },
+        "sellerId": { "type": "string", "maxLength": 128 },
+        "sellerName": { "type": "string", "maxLength": 80 },
+        "sellerLocation": { "type": "string", "maxLength": 120 },
+        "buyerId": { "type": "string", "maxLength": 128 },
+        "buyerName": { "type": "string", "maxLength": 80 },
+        "buyerLocation": { "type": "string", "maxLength": 120 },
+        "unit": { "type": "string", "enum": ["kg", "tonne", "bag"] },
+        "unitPriceINR": { "type": "number" },
+        "quantity": { "type": "number" },
+        "fulfillmentMode": { "type": "string", "enum": ["pickup", "delivery"] },
+        "subtotalINR": { "type": "number" },
+        "deliveryChargeINR": { "type": "number" },
+        "totalEstimateINR": { "type": "number" },
+        "buyerNote": { "type": "string", "maxLength": 500 },
+        "sellerNote": { "type": "string", "maxLength": 400 },
+        "status": { "type": "string", "enum": ["pending", "accepted", "rejected", "completed", "cancelled"] },
+        "stockDeducted": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["listingId", "listingTitle", "wasteType", "listingMode", "sellerId", "sellerName", "buyerId", "buyerName", "unit", "unitPriceINR", "quantity", "fulfillmentMode", "subtotalINR", "deliveryChargeINR", "totalEstimateINR", "status", "stockDeducted", "createdAt", "updatedAt"]
+    },
+    "WasteOrderMessage": {
+      "title": "WasteOrderMessage",
+      "description": "Private in-app message between waste buyer and seller inside a waste order.",
+      "type": "object",
+      "properties": {
+        "orderId": { "type": "string", "maxLength": 128 },
+        "senderId": { "type": "string", "maxLength": 128 },
+        "senderName": { "type": "string", "maxLength": 80 },
+        "text": { "type": "string", "maxLength": 600 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["orderId", "senderId", "senderName", "text", "createdAt"]
+    },
+    "WasteActivity": {
+      "title": "WasteActivity",
+      "description": "Owner-private recorded waste reuse, compost, sale, recycling, or biomass conversion log.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "wasteType": { "type": "string", "maxLength": 80 },
+        "category": { "type": "string", "enum": ["crop_residue", "coconut_waste", "animal_manure", "organic_material", "biomass", "reusable_material", "other"] },
+        "activityKind": { "type": "string", "enum": ["recorded", "composted", "reused", "recycled", "sold", "biomass_supplied", "biogas_fed"] },
+        "quantity": { "type": "number" },
+        "unit": { "type": "string", "enum": ["kg", "tonne", "bag"] },
+        "quantityKgEstimate": { "type": "number" },
+        "moistureCondition": { "type": "string", "enum": ["dry", "semi_moist", "wet", "unknown"] },
+        "storageMethod": { "type": "string", "maxLength": 120 },
+        "location": { "type": "string", "maxLength": 120 },
+        "estimatedSavingsINR": { "type": "number" },
+        "estimatedIncomeINR": { "type": "number" },
+        "date": { "type": "string", "maxLength": 10, "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "notes": { "type": "string", "maxLength": 600 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "wasteType", "category", "activityKind", "quantity", "unit", "quantityKgEstimate", "estimatedSavingsINR", "estimatedIncomeINR", "date", "createdAt"]
+    },
+    "WasteBuyer": {
+      "title": "WasteBuyer",
+      "description": "Community-submitted or admin-verified local agricultural waste buyer directory entry.",
+      "type": "object",
+      "properties": {
+        "submittedBy": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "businessName": { "type": "string", "maxLength": 120 },
+        "buyerCategory": { "type": "string", "enum": ["compost_maker", "organic_fertilizer", "mushroom_grower", "animal_feed", "coir_maker", "biomass_processor", "recycler", "agri_input"] },
+        "acceptedMaterials": { "type": "string", "maxLength": 240 },
+        "village": { "type": "string", "maxLength": 80 },
+        "city": { "type": "string", "maxLength": 80 },
+        "district": { "type": "string", "maxLength": 80 },
+        "pinCode": { "type": "string", "maxLength": 10 },
+        "contactNote": { "type": "string", "maxLength": 240 },
+        "isVerified": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["submittedBy", "businessName", "buyerCategory", "acceptedMaterials", "district", "isVerified", "createdAt"]
+    },
+    "SavedWasteIdea": {
+      "title": "SavedWasteIdea",
+      "description": "Farmer's bookmarked waste-to-wealth business idea.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "ideaKey": { "type": "string", "maxLength": 80 },
+        "ideaTitle": { "type": "string", "maxLength": 140 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "ideaKey", "ideaTitle", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private farmer profile documents accessible only to owner or admin."
+    },
+    "/admins/{uid}": {
+      "schema": { "$ref": "#/entities/AdminRecord" },
+      "description": "Server-managed admin access flags."
+    },
+    "/farms/{farmId}": {
+      "schema": { "$ref": "#/entities/Farm" },
+      "description": "Farmer-owned farm records."
+    },
+    "/fields/{fieldId}": {
+      "schema": { "$ref": "#/entities/FieldPlot" },
+      "description": "Fields belonging to farms."
+    },
+    "/crops/{cropId}": {
+      "schema": { "$ref": "#/entities/Crop" },
+      "description": "Tracked crops and schedules."
+    },
+    "/farmActivities/{activityId}": {
+      "schema": { "$ref": "#/entities/FarmActivity" },
+      "description": "Daily farm activities, irrigation, fertilizer, and harvest records."
+    },
+    "/diagnoses/{diagnosisId}": {
+      "schema": { "$ref": "#/entities/DiagnosisRecord" },
+      "description": "Saved AI Plant Doctor & Pest ID results."
+    },
+    "/soilReports/{reportId}": {
+      "schema": { "$ref": "#/entities/SoilReport" },
+      "description": "Saved soil health laboratory inputs and AI interpretations."
+    },
+    "/expenses/{expenseId}": {
+      "schema": { "$ref": "#/entities/FinanceEntry" },
+      "description": "Farmer expense and revenue ledger."
+    },
+    "/diaryEntries/{entryId}": {
+      "schema": { "$ref": "#/entities/DiaryEntry" },
+      "description": "Personal digital farm diary entries."
+    },
+    "/notifications/{notifId}": {
+      "schema": { "$ref": "#/entities/NotificationItem" },
+      "description": "In-app notifications and reminders."
+    },
+    "/communityPosts/{postId}": {
+      "schema": { "$ref": "#/entities/CommunityPost" },
+      "description": "Shared farmer community forum posts."
+    },
+    "/communityPosts/{postId}/comments/{commentId}": {
+      "schema": { "$ref": "#/entities/CommunityComment" },
+      "description": "Comments under a community post."
+    },
+    "/consultations/{consultId}": {
+      "schema": { "$ref": "#/entities/ConsultationRequest" },
+      "description": "Farmer consultation tickets reviewed by authorized admins/advisors."
+    },
+    "/satelliteParcels/{parcelId}": {
+      "schema": { "$ref": "#/entities/SatelliteParcel" },
+      "description": "Private farmland boundaries saved by verified farmers."
+    },
+    "/satelliteSnapshots/{snapshotId}": {
+      "schema": { "$ref": "#/entities/SatelliteSnapshot" },
+      "description": "Private satellite monitoring history snapshots for observation comparison."
+    },
+    "/equipmentListings/{listingId}": {
+      "schema": { "$ref": "#/entities/EquipmentListing" },
+      "description": "Farmer-owned agricultural equipment marketplace listings."
+    },
+    "/equipmentListings/{listingId}/photos/{photoId}": {
+      "schema": { "$ref": "#/entities/EquipmentPhoto" },
+      "description": "Compressed photos for a specific equipment listing."
+    },
+    "/equipmentBlocks/{blockId}": {
+      "schema": { "$ref": "#/entities/EquipmentBlock" },
+      "description": "Zero-PII confirmed rental date blocks for calendar availability."
+    },
+    "/equipmentBookings/{bookingId}": {
+      "schema": { "$ref": "#/entities/EquipmentBooking" },
+      "description": "Participant-private rental requests and booking workflow state."
+    },
+    "/equipmentBookings/{bookingId}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/BookingMessage" },
+      "description": "Private in-app messages between renter and owner for a booking."
+    },
+    "/equipmentReviews/{reviewId}": {
+      "schema": { "$ref": "#/entities/EquipmentReview" },
+      "description": "Verified reviews allowed strictly after completed rentals."
+    },
+    "/seedListings/{listingId}": {
+      "schema": { "$ref": "#/entities/SeedListing" },
+      "description": "Farmer and seller seed marketplace listings with separate unverified claims vs admin-verified badges."
+    },
+    "/seedListings/{listingId}/photos/{photoId}": {
+      "schema": { "$ref": "#/entities/SeedPhoto" },
+      "description": "Compressed seed photos stored per listing."
+    },
+    "/seedOrders/{orderId}": {
+      "schema": { "$ref": "#/entities/SeedOrder" },
+      "description": "Participant-private seed orders with strict status workflow and atomic stock tracking."
+    },
+    "/seedOrders/{orderId}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/SeedOrderMessage" },
+      "description": "Private in-app chat messages between buyer and seller inside a seed order."
+    },
+    "/savedSeeds/{saveId}": {
+      "schema": { "$ref": "#/entities/SavedSeed" },
+      "description": "Private bookmarked/saved seeds for each farmer."
+    },
+    "/seedReports/{reportId}": {
+      "schema": { "$ref": "#/entities/SeedReport" },
+      "description": "Listing issue reports reviewed by admins."
+    },
+    "/seedPriceLogs/{logId}": {
+      "schema": { "$ref": "#/entities/SeedPriceLog" },
+      "description": "Real historical marketplace listing price points recorded when sellers publish or reprice seeds."
+    },
+    "/wasteListings/{listingId}": {
+      "schema": { "$ref": "#/entities/WasteListing" },
+      "description": "Farmer agricultural waste and reusable material listings for sale or community sharing."
+    },
+    "/wasteListings/{listingId}/photos/{photoId}": {
+      "schema": { "$ref": "#/entities/WastePhoto" },
+      "description": "Compressed waste photos stored per listing."
+    },
+    "/wasteOrders/{orderId}": {
+      "schema": { "$ref": "#/entities/WasteOrder" },
+      "description": "Participant-private waste purchase and collection requests with atomic stock handling."
+    },
+    "/wasteOrders/{orderId}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/WasteOrderMessage" },
+      "description": "Private in-app messages between waste buyer and seller."
+    },
+    "/wasteActivities/{activityId}": {
+      "schema": { "$ref": "#/entities/WasteActivity" },
+      "description": "Owner-private recorded waste reuse, compost, sale, and sustainability logs."
+    },
+    "/wasteBuyers/{buyerId}": {
+      "schema": { "$ref": "#/entities/WasteBuyer" },
+      "description": "Local buyer directory showing admin-verified businesses separately from unverified submissions."
+    },
+    "/savedWasteIdeas/{saveId}": {
+      "schema": { "$ref": "#/entities/SavedWasteIdea" },
+      "description": "Farmer's saved waste-to-wealth business ideas."
+    }
+  }
+}
